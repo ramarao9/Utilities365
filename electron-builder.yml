@@ -1,0 +1,40 @@
+appId: com.electron.utilities365
+productName: Utilities365
+copyright: Copyright © Rama Koneru
+
+directories:
+  buildResources: resources
+  output: release/${version}
+
+files:
+  - out/**
+  - package.json
+  - resources/icon.png
+
+asar: true
+
+# Electron Fuses: switch off features an attacker could use to run code through the app binary.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+
+win:
+  target: nsis
+  icon: resources/icon.ico
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+
+mac:
+  target: dmg
+  category: public.app-category.developer-tools
+  hardenedRuntime: true
+
+linux:
+  target: AppImage
+  category: Development
