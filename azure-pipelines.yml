@@ -1,84 +1,70 @@
-# Node.js with React
-# Build a Node.js project that uses React.
-# Add steps that analyze code, save build artifacts, deploy, and more:
-# https://docs.microsoft.com/azure/devops/pipelines/languages/javascript
+# Utilities365: lint, test and package installers for Windows and macOS.
 
 trigger:
-- main
-- master
+  - main
+  - master
+  - v2
 
 strategy:
   matrix:
-    mac:
-      imageName: 'macOS-latest'
-
     windows:
       imageName: 'windows-latest'
+      distScript: 'dist:win'
+    mac:
+      imageName: 'macOS-latest'
+      distScript: 'dist:mac'
 
 pool:
   vmImage: $(imageName)
 
-variables:
- - name: distFolder
-   ${{ if eq(variables['imageName'], 'windows-latest') }}: 
-    value: 'win-unpacked'
-   ${{ if eq(variables['imageName'], 'macOS-latest') }}: 
-    value: 'mac'
-
 steps:
-- task: NodeTool@0
-  inputs:
-    versionSpec: '16.x'
-  displayName: 'Install Node.js'
+  - task: NodeTool@0
+    inputs:
+      versionSpec: '22.x'
+    displayName: 'Install Node.js'
 
-- task: SonarCloudPrepare@1
-  inputs:
-    SonarCloud: 'SonarCloudUT365'
-    organization: 'ramarao9'
-    scannerMode: 'CLI'
-    configMode: 'manual'
-    cliProjectKey: 'ramarao9_Utilities365'
-    cliProjectName: 'Utilities365'
-    cliSources: '.'
+  - task: SonarCloudPrepare@1
+    inputs:
+      SonarCloud: 'SonarCloudUT365'
+      organization: 'ramarao9'
+      scannerMode: 'CLI'
+      configMode: 'manual'
+      cliProjectKey: 'ramarao9_Utilities365'
+      cliProjectName: 'Utilities365'
+      cliSources: 'src'
 
-- task: Npm@1
-  displayName: 'npm install'
-  inputs:
-    verbose: false
+  - script: npm ci
+    displayName: 'npm ci'
 
+  - script: npm run lint
+    displayName: 'Lint'
 
-- script: |
-    npm run build
-    npm run pack
-  displayName: 'npm build'
+  - script: npm test
+    displayName: 'Unit tests'
 
-- script: |
-    npm run pack
-  displayName: 'Pack Electron Dist'
+  # `dist:*` runs typecheck + production build, then electron-builder.
+  - script: npm run $(distScript) -- --publish never
+    displayName: 'Build installers'
 
-- task: Bash@3
-  inputs:
-    targetType: 'inline'
-    script: |
-      # Write your commands here
-      
-      echo 'Source Directory'
-      
-      echo $(Build.SourcesDirectory)
-- task: ArchiveFiles@2
-  inputs:
-    rootFolderOrFile: '$(Build.SourcesDirectory)/dist/$(distFolder)/'
-    includeRootFolder: false
-    archiveType: 'zip'
-    archiveFile: '$(Build.ArtifactStagingDirectory)/$(Build.BuildId)_$(Agent.OS).zip'
-    replaceExistingArchive: true
-- task: PublishBuildArtifacts@1
-  inputs:
-    PathtoPublish: '$(Build.ArtifactStagingDirectory)'
-    ArtifactName: 'drop'
-    publishLocation: 'Container'
+  - task: CopyFiles@2
+    inputs:
+      SourceFolder: '$(Build.SourcesDirectory)/release'
+      Contents: |
+        **/*.exe
+        **/*.dmg
+        **/*.blockmap
+        **/latest*.yml
+      TargetFolder: '$(Build.ArtifactStagingDirectory)'
+      flattenFolders: true
+    displayName: 'Collect installers'
 
-- task: SonarCloudAnalyze@1
-- task: SonarCloudPublish@1
-  inputs:
-    pollingTimeoutSec: '300'
+  - task: PublishBuildArtifacts@1
+    inputs:
+      PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+      ArtifactName: 'installers-$(Agent.OS)'
+      publishLocation: 'Container'
+
+  - task: SonarCloudAnalyze@1
+  - task: SonarCloudPublish@1
+    inputs:
+      pollingTimeoutSec: '300'

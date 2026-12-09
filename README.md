@@ -10,53 +10,48 @@ The idea is to keep adding useful utilities that solve common problems that we e
 
 The development container includes Claude Code. Rebuild the container after opening the project, then run `claude` in the terminal and follow the sign-in prompts. You may need to sign in again after future rebuilds.
 
-This tool is built using [Electron](https://electronjs.org/), [Node.js](https://nodejs.org/en/), [React](https://reactjs.org/) and [NPM](https://www.npmjs.com/). Some reasons that lead to this path as compared to building it as a WPF application.
-
-- Using HTML, JS and CSS makes development much more easier and faster with all the latest open source frameworks available in the market and can also ease up building complex UIs.
-
-- The code can be easily resused to build webresources, build an NPM package and for other front end development purposes.
-
-- Support for front end development is huge and has a very big community that could easily help solve issues.
-
-- Allows easy collaboration as most developers are used to Html, JS and CSS. While the tool uses typescript at places it's easy to pick up on Typescript if one knows JS.
-
+Version 2 is a full rewrite on a current, secure stack: [Electron](https://electronjs.org/) 45, [React](https://react.dev/) 19, [React Router](https://reactrouter.com/) 8, [Tailwind CSS](https://tailwindcss.com/) 4, [MSAL Node](https://github.com/AzureAD/microsoft-authentication-library-for-js) 7 and [dynamics-web-api](https://github.com/AleksandrRogov/DynamicsWebApi) 2, built with [electron-vite](https://electron-vite.org/).
 
 # Using the Tool
 
-After you extract the zip file from the releases, open the Utilities365.exe to launch the application. This would show the login screen if it's the first time as below
+Install Utilities365 from the [Releases](https://github.com/ramarao9/Utilities365/releases) page and launch it. The first time, you'll see the new connection screen.
 
-![](https://ramarao.blob.core.windows.net/utilities365/LoginScreen.jpg)
+### Register an app in Entra ID (one time)
 
+Utilities365 signs in with **your own** Entra ID app registration.
 
+**To sign in as a user (recommended)**
 
-### Login Screen
+1. In the Entra admin center go to **App registrations → New registration**.
+2. Under **Redirect URI** pick **Public client/native (mobile & desktop)** and enter `http://localhost`.
+3. Under **API permissions** add **Dynamics CRM → user_impersonation** (delegated) and grant consent if your tenant requires it.
 
-To add a new organization specify the below information
+**To connect as an application (server-to-server)**
 
-**Name**:- The display name you would like to use
+1. Create an app registration, then under **Certificates & secrets** create a client secret.
+2. In the Power Platform admin center add an **Application user** for the app to your environment and give it a security role.
 
-**Org URL**:- The url of the Dynamics 365 org you would like to connect.
+### Connection screen
 
-**Azure AD Application Id**:- The Id of the application that was created under App registrations and granted permissions to Dynamics CRM. For details on how to register your app in Azure, refer to this [link](https://docs.microsoft.com/en-us/azure/active-directory/develop/quickstart-register-app)
+| Field | Description |
+| --- | --- |
+| **Name** | A display name for the connection. |
+| **Org URL** | Your environment URL, e.g. `https://contoso.crm.dynamics.com`. |
+| **Authentication** | *Sign in as a user*, which opens your default browser and supports MFA, passkeys and Conditional Access, or *Application (client secret)*. |
+| **Application (client) ID** | The app registration's client ID. |
+| **Tenant** | Optional. Discovered automatically from the org when left empty. |
+| **Client secret** | Application connections only. |
+| **Remember this connection** | Saves the connection on this device, along with an encrypted sign-in cache and, for applications, the encrypted client secret. |
 
-![](https://ramarao.blob.core.windows.net/utilities365/D365PermissionsForApp.jpg)
+### Security
 
-**Reply URL**:- Provide this value if you would like to use the authorization code access which would prompt you to securely log in to Dynamics 365 and request access.
+- Sign-in runs in the Electron **main process**, using the system browser with PKCE. The UI never sees refresh tokens or client secrets, only short-lived access tokens.
+- Saved client secrets and the token cache are encrypted with your OS keychain: DPAPI on Windows, Keychain on macOS, libsecret on Linux. If secure storage isn't available, nothing sensitive is written to disk.
+- The UI runs sandboxed with context isolation and a strict Content Security Policy. It can only reach Dataverse hosts, and it can only open https links to Dataverse, Microsoft and GitHub.
 
-You can use the suggested reply URL for the native desktop client under Authentication
-![](https://ramarao.blob.core.windows.net/utilities365/ReplyUrlForApp.jpg)
+### Upgrading from v1
 
-**Client Secret**:- If you would like to use client credential grant or Server-2-Server authentication instead of the authorization code grant mentioned above, specify the client secret. You can generate one for your application under Certificates & secrets
-
-![](https://ramarao.blob.core.windows.net/utilities365/ClientSecretForApp.jpg)
-
-
-**Save Connection Locally**:- Only saves the Access Token information if using the authorization code or the client id and secret along with the organization url etc.
-
-
-If using the authorization code grant you would be prompted to login to the org
-
-![](https://ramarao.blob.core.windows.net/utilities365/D365LoginPrompt.jpg)
+On first launch v2 imports your saved v1 connections, moves any client secret into encrypted storage, and deletes v1's plaintext `cache.json`. You'll be asked to sign in once more. Connections that used the built-in Microsoft sample app aren't imported: register your own app as described above.
 
 After successful login you would see the home page as below
 
@@ -65,7 +60,7 @@ After successful login you would see the home page as below
 
 ### Switching Between Orgs
 
-You can esily switch between different orgs when you have multiple connections by clickling on the Sign Out button in the navigation.
+You can easily switch between orgs by clicking **Sign out** in the top bar and connecting to another saved connection.
 
 ![](https://ramarao.blob.core.windows.net/utilities365/SignOut.jpg)
 
@@ -80,5 +75,28 @@ Some of these operations could include testing, grabbing the metadata or quickly
 ![](https://ramarao.blob.core.windows.net/utilities365/SampleQuery.jpg)
 
 For a complete list of commands refer to the Wiki.
+
+# Development
+
+Requirements: Node.js 22.12 or later.
+
+```bash
+npm install
+npm run dev          # start the app with hot reload
+npm run typecheck    # TypeScript (main + renderer)
+npm run lint         # ESLint
+npm test             # Vitest
+npm run dist         # build installers into release/<version>
+```
+
+Project layout:
+
+```
+src/main/       Electron main process: windows, security, IPC, Entra ID (MSAL), encrypted storage
+src/preload/    The narrow, typed bridge exposed to the UI as window.u365
+src/shared/     IPC contract shared by all processes
+src/renderer/   React UI: routes/, components/, store/ (Zustand), lib/dataverse.ts
+src/renderer/domain/   CLI parsing, IntelliSense and Dataverse metadata services
+```
 
 Feedback and contributions welcome!
