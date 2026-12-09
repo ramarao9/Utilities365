@@ -8,6 +8,8 @@ A tool that hopefully eases up some of repetitive tasks involved with querying d
 
 The idea is to keep adding useful utilities that solve common problems that we encounter with Dynamics 365. So if you have any suggestions feel free to post an issue. While this tool acts as a basic utility it could also be used as a starter template to help you build your own application.
 
+The development container includes Claude Code. Rebuild the container after opening the project, then run `claude` in the terminal and follow the sign-in prompts. You may need to sign in again after future rebuilds.
+
 This tool is built using [Electron](https://electronjs.org/), [Node.js](https://nodejs.org/en/), [React](https://reactjs.org/) and [NPM](https://www.npmjs.com/). Some reasons that lead to this path as compared to building it as a WPF application.
 
 - Using HTML, JS and CSS makes development much more easier and faster with all the latest open source frameworks available in the market and can also ease up building complex UIs.
