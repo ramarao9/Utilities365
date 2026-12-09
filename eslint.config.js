@@ -34,5 +34,16 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }]
     }
+  },
+  {
+    // Ported v1 domain logic works on untyped Dataverse JSON.
+    files: ['src/renderer/domain/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-unused-vars': ['warn', { args: 'none', varsIgnorePattern: '^_' }],
+      'no-useless-assignment': 'warn',
+      'no-case-declarations': 'warn',
+      'no-empty': 'warn'
+    }
   }
 )
