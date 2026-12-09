@@ -1,0 +1,138 @@
+import { memo, useMemo } from 'react'
+import { JSONTree } from 'react-json-tree'
+import { Copy, Link2, Table2 } from 'lucide-react'
+import { getOdataUrl, getRecordUrl } from '@/domain/helpers/crmutil'
+import { CliResponseType, type CliResponse } from '@/domain/interfaces/CliResponse'
+import type { EntityReference } from '@/domain/interfaces/EntityReference'
+import { cn } from '@/lib/cn'
+
+const jsonTheme = {
+  scheme: 'u365',
+  author: 'utilities365',
+  base00: 'transparent',
+  base01: '#393939',
+  base02: '#515151',
+  base03: '#747369',
+  base04: '#a09f93',
+  base05: '#d3d0c8',
+  base06: '#e8e6df',
+  base07: '#f2f0ec',
+  base08: '#f44747',
+  base09: '#b5cea8',
+  base0A: '#ffcc66',
+  base0B: '#ce9178',
+  base0C: '#66cccc',
+  base0D: '#9cdcfe',
+  base0E: '#cc99cc',
+  base0F: '#d27b53'
+}
+
+const copy = (text: string) => void window.u365.clipboard.writeText(text)
+
+export const TerminalOutput = memo(function TerminalOutput({ output }: { output: CliResponse }) {
+  switch (output.type) {
+    case CliResponseType.Table:
+      return <TableOutput output={output} />
+    case CliResponseType.JSON:
+      return (
+        <div className="py-1 text-xs [&_ul]:!bg-transparent">
+          <JSONTree
+            data={output.response}
+            theme={jsonTheme}
+            invertTheme={false}
+            shouldExpandNodeInitially={(_k, _d, level) => level < 2}
+          />
+        </div>
+      )
+    case CliResponseType.Error:
+      return <Line className="text-red-400">{output.message}</Line>
+    case CliResponseType.RECORD_OPEN:
+      return (
+        <>
+          <Line>{output.message}</Line>
+          <RecordInfo record={output.response as EntityReference} />
+        </>
+      )
+    case CliResponseType.TEXT:
+      return <Line className={output.message.startsWith('>') ? 'text-emerald-400' : undefined}>{output.message}</Line>
+    default:
+      return <Line>{output.message}</Line>
+  }
+})
+
+function Line({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <pre className={cn('py-0.5 font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-words', className)}>
+      {children}
+    </pre>
+  )
+}
+
+function TableOutput({ output }: { output: CliResponse }) {
+  const data = (output.response?.data ?? []) as Record<string, unknown>[]
+  const idKey = output.response?.uniqueidattribute as string | undefined
+  const columns = useMemo(() => [...new Set(data.flatMap((row) => Object.keys(row)))], [data])
+
+  if (columns.length === 0) return <Line>{output.message}</Line>
+
+  return (
+    <div className="my-2">
+      <div className="max-h-[28rem] overflow-auto rounded-md ring-1 ring-slate-700">
+        <table className="min-w-full text-left font-mono text-xs">
+          <thead className="sticky top-0 bg-slate-800 text-slate-300">
+            <tr>
+              {columns.map((c) => (
+                <th key={c} className="px-3 py-2 font-semibold whitespace-nowrap">
+                  {c}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-800">
+            {data.map((row, i) => (
+              <tr key={`${idKey ? String(row[idKey]) : ''}_${i}`} className="hover:bg-slate-800/60">
+                {columns.map((c) => (
+                  <td key={c} className="px-3 py-1.5 whitespace-nowrap text-slate-200">
+                    {row[c] == null ? '' : String(row[c])}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-1 text-xs text-slate-500">Total records: {data.length}</p>
+    </div>
+  )
+}
+
+function RecordInfo({ record }: { record: EntityReference }) {
+  const actions = [
+    { label: 'Copy name', Icon: Copy, run: () => copy(record.name) },
+    { label: 'Copy record URL', Icon: Link2, run: () => copy(getRecordUrl(record.logicalname, record.id)) },
+    ...(record.entitySetName
+      ? [{ label: 'Copy OData URL', Icon: Table2, run: () => copy(getOdataUrl(record.entitySetName!, record.id)) }]
+      : []),
+    { label: 'Copy id', Icon: Copy, run: () => copy(record.id) }
+  ]
+  return (
+    <div className="my-1 inline-flex flex-col gap-1 rounded-md bg-slate-800/60 px-3 py-2 font-mono text-xs text-slate-300">
+      <span>Name: {record.name}</span>
+      <span>Id: {record.id}</span>
+      <div className="flex gap-1 pt-1">
+        {actions.map(({ label, Icon, run }) => (
+          <button
+            key={label}
+            type="button"
+            onClick={run}
+            title={label}
+            aria-label={label}
+            className="rounded p-1 text-slate-400 hover:bg-slate-700 hover:text-white"
+          >
+            <Icon className="size-3.5" />
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}

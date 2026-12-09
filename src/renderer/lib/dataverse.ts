@@ -1,6 +1,7 @@
 import { DynamicsWebApi, type Expand, type RetrieveMultipleRequest, type RetrieveRequest } from 'dynamics-web-api'
 import { getAccessToken, useSession } from '@/store/session'
 import { useMetadataCache } from '@/store/metadataCache'
+import { useCliSession } from '@/store/cliSession'
 
 /**
  * Thin wrapper around dynamics-web-api v2. It keeps the function names the
@@ -27,10 +28,11 @@ function api(): DynamicsWebApi {
   return client.api
 }
 
-/** Forget the client and all cached metadata (on sign-out / connection switch). */
+/** Forget the client, cached metadata and CLI session (on sign-out / connection switch). */
 export function resetDataverse(): void {
   client = null
   useMetadataCache.getState().clear()
+  useCliSession.getState().reset()
 }
 
 export const getCurrentOrgUrl = (): string => {

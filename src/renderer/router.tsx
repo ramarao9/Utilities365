@@ -24,7 +24,10 @@ export const router = createHashRouter([
       { path: 'cli', lazy: { Component: async () => (await import('@/routes/cli/CliPage')).CliPage } },
       {
         path: 'guid-search',
-        lazy: { Component: async () => (await import('@/routes/guid-search/GuidSearchPage')).GuidSearchPage }
+        lazy: {
+          loader: async () => (await import('@/routes/guid-search/GuidSearchPage')).guidSearchLoader,
+          Component: async () => (await import('@/routes/guid-search/GuidSearchPage')).GuidSearchPage
+        }
       }
     ]
   },
