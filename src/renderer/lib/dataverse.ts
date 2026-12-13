@@ -2,6 +2,7 @@ import { DynamicsWebApi, type Expand, type RetrieveMultipleRequest, type Retriev
 import { getAccessToken, useSession } from '@/store/session'
 import { useMetadataCache } from '@/store/metadataCache'
 import { useCliSession } from '@/store/cliSession'
+import { isWebResource } from '@/lib/platform'
 
 /**
  * Thin wrapper around dynamics-web-api v2. It keeps the function names the
@@ -21,7 +22,7 @@ function api(): DynamicsWebApi {
         serverUrl: connection.orgUrl,
         dataApi: { version: '9.2' },
         includeAnnotations: 'OData.Community.Display.V1.FormattedValue',
-        onTokenRefresh: getAccessToken
+        ...(isWebResource ? {} : { onTokenRefresh: getAccessToken })
       })
     }
   }

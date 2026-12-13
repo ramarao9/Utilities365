@@ -1,0 +1,23 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "baseUrl": ".",
+    "ignoreDeprecations": "6.0",
+    "types": ["node", "vite/client"],
+    "paths": {
+      "@/*": ["../src/renderer/*"],
+      "@shared/*": ["../src/shared/*"],
+      "react": ["node_modules/@types/react"],
+      "react/*": ["node_modules/@types/react/*"],
+      "react-dom/*": ["node_modules/@types/react-dom/*"],
+      "react-router": ["node_modules/react-router/dist/production/index.d.ts"],
+      "react-router/dom": ["node_modules/react-router/dist/production/dom-export.d.ts"],
+      "react-json-tree": ["node_modules/react-json-tree/lib/index.d.ts"],
+      "*": ["node_modules/*"]
+    }
+  },
+  "include": ["src", "vite.config.ts", "../src/renderer", "../src/shared", "../src/preload/api.d.ts"],
+  "exclude": ["src/**/*.test.ts", "../src/**/*.test.ts", "../src/**/*.test.tsx"]
+}

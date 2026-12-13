@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn'
 import { currentTheme, setTheme, type Theme } from '@/lib/theme'
 import { useSession } from '@/store/session'
 import { resetDataverse } from '@/lib/dataverse'
+import { isWebResource } from '@/lib/platform'
 
 const nav = [
   { to: '/home', label: 'Home', Icon: Home },
@@ -17,6 +18,7 @@ export function AppShell() {
   const navigation = useNavigation()
   const { connection, user, clear } = useSession()
   const [theme, setThemeState] = useState<Theme>(currentTheme)
+  const [signOutError, setSignOutError] = useState('')
 
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark'
@@ -25,7 +27,13 @@ export function AppShell() {
   }
 
   const signOut = async () => {
-    if (connection) await window.u365.auth.signOut(connection.id).catch(() => undefined)
+    setSignOutError('')
+    try {
+      if (connection) await window.u365.auth.signOut(connection.id)
+    } catch (error) {
+      setSignOutError(error instanceof Error ? error.message : 'Sign out failed.')
+      return
+    }
     resetDataverse()
     clear()
     navigate('/auth', { replace: true })
@@ -77,16 +85,20 @@ export function AppShell() {
           >
             {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
-          <button
-            type="button"
-            onClick={signOut}
-            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            <LogOut aria-hidden className="size-4" />
-            Sign out
-          </button>
+          {!isWebResource && (
+            <button
+              type="button"
+              onClick={signOut}
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <LogOut aria-hidden className="size-4" />
+              Sign out
+            </button>
+          )}
         </div>
       </header>
+
+      {signOutError && <p role="alert" className="px-4 py-2 text-sm text-red-600">{signOutError}</p>}
 
       <div
         aria-hidden
