@@ -1,10 +1,11 @@
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { JSONTree } from 'react-json-tree'
 import { Copy, Link2, Table2 } from 'lucide-react'
 import { getOdataUrl, getRecordUrl } from '@/domain/helpers/crmutil'
 import { CliResponseType, type CliResponse } from '@/domain/interfaces/CliResponse'
 import type { EntityReference } from '@/domain/interfaces/EntityReference'
 import { cn } from '@/lib/cn'
+import { writeClipboard } from '@/lib/clipboard'
 
 const jsonTheme = {
   scheme: 'u365',
@@ -27,7 +28,20 @@ const jsonTheme = {
   base0F: '#d27b53'
 }
 
-const copy = (text: string) => void window.u365.clipboard.writeText(text)
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function useCopyFeedback() {
+  const [message, setMessage] = useState('')
+  const copy = async (text: string) => {
+    try {
+      await writeClipboard(text)
+      setMessage('Copied to clipboard.')
+    } catch (error) {
+      setMessage(`Could not copy: ${error instanceof Error ? error.message : 'Clipboard access failed.'}`)
+    }
+  }
+  return { copy, message }
+}
 
 export const TerminalOutput = memo(function TerminalOutput({ output }: { output: CliResponse }) {
   switch (output.type) {
@@ -72,6 +86,7 @@ function TableOutput({ output }: { output: CliResponse }) {
   const data = (output.response?.data ?? []) as Record<string, unknown>[]
   const idKey = output.response?.uniqueidattribute as string | undefined
   const columns = useMemo(() => [...new Set(data.flatMap((row) => Object.keys(row)))], [data])
+  const { copy, message } = useCopyFeedback()
 
   if (columns.length === 0) return <Line>{output.message}</Line>
 
@@ -91,22 +106,40 @@ function TableOutput({ output }: { output: CliResponse }) {
           <tbody className="divide-y divide-slate-800">
             {data.map((row, i) => (
               <tr key={`${idKey ? String(row[idKey]) : ''}_${i}`} className="hover:bg-slate-800/60">
-                {columns.map((c) => (
-                  <td key={c} className="px-3 py-1.5 whitespace-nowrap text-slate-200">
-                    {row[c] == null ? '' : String(row[c])}
-                  </td>
-                ))}
+                {columns.map((c) => {
+                  const value = row[c]
+                  return (
+                    <td key={c} className="px-3 py-1.5 whitespace-nowrap text-slate-200">
+                      {value == null ? '' : String(value)}
+                      {typeof value === 'string' && GUID.test(value) && (
+                        <button
+                          type="button"
+                          aria-label={`Copy ${c}: ${value}`}
+                          title="Copy GUID"
+                          onClick={() => void copy(value)}
+                          className="ml-2 rounded p-1 text-slate-400 hover:bg-slate-700 hover:text-white focus-visible:outline focus-visible:outline-2"
+                        >
+                          <Copy aria-hidden className="size-3.5" />
+                        </button>
+                      )}
+                    </td>
+                  )
+                })}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <p className="mt-1 text-xs text-slate-500">Total records: {data.length}</p>
+      <p role="status" className="mt-1 text-xs text-slate-300">
+        {message}
+      </p>
     </div>
   )
 }
 
 function RecordInfo({ record }: { record: EntityReference }) {
+  const { copy, message } = useCopyFeedback()
   const actions = [
     { label: 'Copy name', Icon: Copy, run: () => copy(record.name) },
     { label: 'Copy record URL', Icon: Link2, run: () => copy(getRecordUrl(record.logicalname, record.id)) },
@@ -133,6 +166,7 @@ function RecordInfo({ record }: { record: EntityReference }) {
           </button>
         ))}
       </div>
+      <span role="status">{message}</span>
     </div>
   )
 }
