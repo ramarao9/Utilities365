@@ -1,24 +1,30 @@
 # Utilities365
 
-Refer to the [Releases](https://github.com/ramarao9/Utilities365/releases) section for the compiled zip file.
+Choose the delivery flavor that fits your organization:
 
-Refer to the [Wiki](https://github.com/ramarao9/Utilities365/wiki) for documentation on the individual components. 
+- **Electron desktop:** the full application, including optional application-only authentication. Install a packaged build from [Releases](https://github.com/ramarao9/Utilities365/releases).
+- **Standalone browser app:** no Electron shell. Runs as a web application and signs in using delegated Entra user authentication.
+- **Dynamics model-driven web resource:** hosted by a Dataverse environment and uses the signed-in model-driven app user.
 
-A tool that hopefully eases up some of repetitive tasks involved with querying data and metadata. Although it's a work in progress it was built to speed up the common tasks I experienced as a developer. 
+The browser flavors do not use application-only authentication or accept client secrets. See [Browser delivery](#browser-delivery) for setup, deployment and current verification limits.
+
+Refer to the [Wiki](https://github.com/ramarao9/Utilities365/wiki) for documentation on the individual components.
+
+A tool that hopefully eases up some of repetitive tasks involved with querying data and metadata. Although it's a work in progress it was built to speed up the common tasks I experienced as a developer.
 
 The idea is to keep adding useful utilities that solve common problems that we encounter with Dynamics 365. So if you have any suggestions feel free to post an issue. While this tool acts as a basic utility it could also be used as a starter template to help you build your own application.
 
 The development container includes Claude Code. Rebuild the container after opening the project, then run `claude` in the terminal and follow the sign-in prompts. You may need to sign in again after future rebuilds.
 
-Version 2 is a full rewrite on a current, secure stack: [Electron](https://electronjs.org/) 45, [React](https://react.dev/) 19, [React Router](https://reactrouter.com/) 8, [Tailwind CSS](https://tailwindcss.com/) 4, [MSAL Node](https://github.com/AzureAD/microsoft-authentication-library-for-js) 7 and [dynamics-web-api](https://github.com/AleksandrRogov/DynamicsWebApi) 2, built with [electron-vite](https://electron-vite.org/).
+Version 2 is a full rewrite on [Electron](https://electronjs.org/) 45, [React](https://react.dev/) 19, [React Router](https://reactrouter.com/) 8, [Tailwind CSS](https://tailwindcss.com/) 4 and [dynamics-web-api](https://github.com/AleksandrRogov/DynamicsWebApi) 2. The desktop app uses [MSAL Node](https://github.com/AzureAD/microsoft-authentication-library-for-js) in the Electron main process; the standalone web app uses MSAL Browser separately.
 
 # Using the Tool
 
 Install Utilities365 from the [Releases](https://github.com/ramarao9/Utilities365/releases) page and launch it. The first time, you'll see the new connection screen.
 
-### Register an app in Entra ID (one time)
+### Register a desktop app in Entra ID (one time)
 
-Utilities365 signs in with **your own** Entra ID app registration.
+For Electron desktop, Utilities365 signs in with **your own** Entra ID app registration.
 
 **To sign in as a user (recommended)**
 
@@ -33,21 +39,74 @@ Utilities365 signs in with **your own** Entra ID app registration.
 
 ### Connection screen
 
-| Field | Description |
-| --- | --- |
-| **Name** | A display name for the connection. |
-| **Org URL** | Your environment URL, e.g. `https://contoso.crm.dynamics.com`. |
-| **Authentication** | *Sign in as a user*, which opens your default browser and supports MFA, passkeys and Conditional Access, or *Application (client secret)*. |
-| **Application (client) ID** | The app registration's client ID. |
-| **Tenant** | Optional. Discovered automatically from the org when left empty. |
-| **Client secret** | Application connections only. |
-| **Remember this connection** | Saves the connection on this device, along with an encrypted sign-in cache and, for applications, the encrypted client secret. |
+| Field                        | Description                                                                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Name**                     | A display name for the connection.                                                                                                         |
+| **Org URL**                  | Your environment URL, e.g. `https://contoso.crm.dynamics.com`.                                                                             |
+| **Authentication**           | _Sign in as a user_, which opens your default browser and supports MFA, passkeys and Conditional Access, or _Application (client secret)_. |
+| **Application (client) ID**  | The app registration's client ID.                                                                                                          |
+| **Tenant**                   | Optional. Discovered automatically from the org when left empty.                                                                           |
+| **Client secret**            | Application connections only.                                                                                                              |
+| **Remember this connection** | Saves the connection on this device, along with an encrypted sign-in cache and, for applications, the encrypted client secret.             |
 
 ### Security
 
-- Sign-in runs in the Electron **main process**, using the system browser with PKCE. The UI never sees refresh tokens or client secrets, only short-lived access tokens.
+- Desktop sign-in runs in the Electron **main process**, using the system browser with PKCE. The renderer never sees refresh tokens or client secrets, only short-lived access tokens.
 - Saved client secrets and the token cache are encrypted with your OS keychain: DPAPI on Windows, Keychain on macOS, libsecret on Linux. If secure storage isn't available, nothing sensitive is written to disk.
 - The UI runs sandboxed with context isolation and a strict Content Security Policy. It can only reach Dataverse hosts, and it can only open https links to Dataverse, Microsoft and GitHub.
+- Application-only authentication is available **only in the Electron desktop app**. Never put a client secret in a browser build, `.env` file shipped to users, or web-resource configuration.
+
+### Browser delivery
+
+The browser package is separate from the desktop install. It has its own `web/package.json` and lockfile, and does not install Electron or MSAL Node. From the repository root, install its dependencies with:
+
+```bash
+git clone https://github.com/ramarao9/Utilities365.git
+cd Utilities365
+npm ci --prefix web
+```
+
+Use a repository branch or release that includes the `web/` package.
+
+#### Standalone browser app
+
+Run the app locally with:
+
+```bash
+npm run dev --prefix web
+```
+
+Create a production build and run its browser-bundle checks with:
+
+```bash
+npm run build:standalone --prefix web
+```
+
+The output is `web/dist/standalone`. Host that directory on an HTTPS origin you control. The app itself uses no Node server at runtime; Node and npm are needed only to install dependencies and build. The development server binds to localhost.
+
+Register a **single-page application (SPA)** in Microsoft Entra ID. Add the exact deployed `redirect.html` URL as an SPA redirect URI, grant the Dataverse **user_impersonation** delegated permission, and obtain any required tenant consent. At sign-in, users enter the Dataverse environment URL, application (client) ID, and tenant ID. Authentication uses MSAL Browser's public-client flow with PKCE and an interactive sign-in; there is no client-secret field, confidential-client flow, application user or app-only access. Users need their own Dataverse access and permissions. If policy requires application-only access, use the desktop app instead.
+
+Tokens are managed in the user's browser session, not encrypted with an operating-system keychain. Use a trusted HTTPS origin and configure restrictive HTTP response headers. The included standalone build adds a Content Security Policy meta element, but `frame-ancestors` must be enforced as an HTTP response header; use `frame-ancestors 'none'` for the main app and allow only the same origin for `redirect.html` if silent authentication requires it. Permit only the Entra and Dataverse endpoints needed by your environment. The build rejects application modules that contain confidential-client or client-secret handling and checks for Electron and Node-only MSAL. Microsoft's MSAL Browser distribution includes generic shared internal client-secret serialization code; this app does not configure or use that capability. Do not remove the targeted checks.
+
+#### Dynamics model-driven web resource
+
+Build the resource package with:
+
+```bash
+npm run build:resource --prefix web
+```
+
+The generated entry page is `web/dist/resource/index.html`; it references JavaScript and CSS under the adjacent `assets/` directory. Add the HTML and **every generated asset** as web resources in a solution, preserving the relative paths under your publisher prefix. For example, with prefix `new`, upload the entry page as `new_/index.html` and the generated asset files as `new_/assets/<generated-filename>`. Do not rename hashed assets unless you update their references in the HTML. Include the resources in the same solution, publish them, then open the HTML resource from the model-driven app (for example, on a form or in a site map).
+
+The build produces static files, **not** an importable solution ZIP or a command that uploads resources. Create or use a Power Platform solution with the intended publisher prefix, add each generated file as a web-resource component with the corresponding name, then export/import or publish the solution using your organization's deployment process.
+
+This flavor does not sign in separately or ask for an application ID. It uses `ClientGlobalContext.js.aspx` to identify the host environment and user, and sends Web API calls to that same environment using the model-driven app's signed-in context. It rejects a non-Dataverse host and a resource hosted on a different origin. Access is limited to the host user's Dataverse security roles; it does not provide app-only permissions or work as an independent web app. Microsoft documents that `parent.Xrm` is not available in every HTML web-resource location, so this implementation uses the web-resource global context and same-origin Web API instead of relying on `parent.Xrm`.
+
+The resource build does not use a custom CSP or broaden Dynamics origins. Follow the environment's own policies. Validate all required operations and permissions in the target model-driven app before rollout; the development checks used a simulated same-origin host, not a live Dataverse environment. Mobile/offline behavior and organization-specific CSP compatibility have not been verified.
+
+#### Browser verification status
+
+The browser package provides `npm test --prefix web`, `npm run typecheck --prefix web`, and `npm run build --prefix web` to test, typecheck, build both flavors and run bundle security checks. The standalone app was smoke-tested locally and the web-resource entry was exercised with a simulated host. Neither has been validated against a live Entra tenant or Dataverse environment. A clean browser-package install was also checked to ensure it has no Electron or `@azure/msal-node` dependency.
 
 ### Upgrading from v1
 
@@ -57,20 +116,17 @@ After successful login you would see the home page as below
 
 ![](https://ramarao.blob.core.windows.net/utilities365/HomePage.jpg)
 
-
 ### Switching Between Orgs
 
 You can easily switch between orgs by clicking **Sign out** in the top bar and connecting to another saved connection.
 
 ![](https://ramarao.blob.core.windows.net/utilities365/SignOut.jpg)
 
-
 ### CLI
 
-There are times as a developer when you need to perform certain tasks in the web client but often times you have to perform multiple clicks or navigate certain steps to reach the desired destination or perform some operations. 
+There are times as a developer when you need to perform certain tasks in the web client but often times you have to perform multiple clicks or navigate certain steps to reach the desired destination or perform some operations.
 
-Some of these operations could include testing, grabbing the metadata or quickly validating the data changes. Having the ability to perform all these tasks from a single location could significantly improve productivity. While there are tools like Postman which could help these tasks it requires setup and configuration and the ability to build the request object. 
-
+Some of these operations could include testing, grabbing the metadata or quickly validating the data changes. Having the ability to perform all these tasks from a single location could significantly improve productivity. While there are tools like Postman which could help these tasks it requires setup and configuration and the ability to build the request object.
 
 ![](https://ramarao.blob.core.windows.net/utilities365/SampleQuery.jpg)
 
@@ -78,16 +134,23 @@ For a complete list of commands refer to the Wiki.
 
 # Development
 
-Requirements: Node.js 22.12 or later.
+Requirements: Node.js 22.22.2 or later for the browser package; use a current supported Node.js 22 release for all development.
 
 ```bash
-npm install
+npm ci
 npm run dev          # start the app with hot reload
 npm run typecheck    # TypeScript (main + renderer)
 npm run lint         # ESLint
 npm test             # Vitest
-npm run dist         # build installers into release/<version>
+npm run build        # compile the Electron app
+npm run pack         # build an unpacked desktop app
+npm run dist         # package desktop installers into release/<version>
+npm run dist:win     # Windows NSIS installer
+npm run dist:mac     # macOS DMG
+npm run dist:linux   # Linux AppImage
 ```
+
+`npm run dev`, `npm run build` and `npm run dist` operate on the Electron desktop app. The separate browser commands above install/build the package under `web/`; they do not launch Electron.
 
 Project layout:
 
