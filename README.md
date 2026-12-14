@@ -70,6 +70,10 @@ Use a repository branch or release that includes the `web/` package.
 
 #### Standalone browser app
 
+The standalone app starts with a delegated sign-in form:
+
+![Standalone browser sign-in form with empty environment URL, application ID, and tenant ID fields](resources/browser-sign-in.png)
+
 Run the app locally with:
 
 ```bash
