@@ -1,12 +1,23 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Field, Select, TextInput, inputClass } from '@/components/ui/Field'
 import { TerminalOutput } from '@/components/cli/TerminalOutput'
 import { CliResponseType } from '@/domain/interfaces/CliResponse'
 import { retrieveAttributes, retrieveEntity } from '@/lib/dataverse'
 import { countFetchRows, downloadFetchRows, exportFetchRows } from '@/lib/fetchAll'
-import { fetchPreview } from '@/lib/fetchPreview'
+import { fetchEntityName, fetchPreview } from '@/lib/fetchPreview'
 import { addColumn, addCondition, addRelationship, fetchTargets, type Relationship } from './guidedFetch'
+import { formatFetchXml } from './formatFetchXml'
+import { fetchFriendlyNames, friendlyTableName } from './friendlyNames'
+import {
+  executeStateTransition,
+  prepareStateTransitionTargets,
+  resolveStateTransitions,
+  type StateTransitionAction,
+  type StateTransitionCapability,
+  type StateTransitionResult
+} from './stateTransitions'
+import { hasBaseIdProjection } from './selection'
 
 type Preview = Awaited<ReturnType<typeof fetchPreview>>
 type Metadata = { target: string; base: string; attributes: string[]; relationships: Relationship[] }
@@ -14,7 +25,8 @@ type Metadata = { target: string; base: string; attributes: string[]; relationsh
 export function FetchPage() {
   const [xml, setXml] = useState('<fetch>\n  <entity name="account">\n    <attribute name="name" />\n  </entity>\n</fetch>')
   const [target, setTarget] = useState('')
-  const [targets, setTargets] = useState<{ key: string; name: string }[]>([])
+  const [names, setNames] = useState<Record<string, string>>({})
+  const [namesUnavailable, setNamesUnavailable] = useState(false)
   const [metadata, setMetadata] = useState<Metadata | null>(null)
   const [column, setColumn] = useState('')
   const [operator, setOperator] = useState('eq')
@@ -27,8 +39,46 @@ export function FetchPage() {
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [view, setView] = useState<'table' | 'json'>('table')
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [capability, setCapability] = useState<StateTransitionCapability | null>(null)
+  const [bulkReport, setBulkReport] = useState<StateTransitionResult | null>(null)
+  const [bulkProgress, setBulkProgress] = useState('')
   const abort = useRef<AbortController | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
+  const targets = useMemo(() => {
+    try {
+      return fetchTargets(xml)
+    } catch {
+      try {
+        return [{ key: '', name: fetchEntityName(xml) }]
+      } catch {
+        return []
+      }
+    }
+  }, [xml])
+  const selectedRelationship = metadata?.relationships.find((item) => item.SchemaName === relationship)
+  const relatedName = selectedRelationship
+    ? selectedRelationship.ReferencingEntity === metadata?.base
+      ? selectedRelationship.ReferencedEntity
+      : selectedRelationship.ReferencingEntity
+    : undefined
+  const targetNames = [...new Set([...targets.map((item) => item.name), ...(relatedName ? [relatedName] : [])])].sort().join(',')
+  useEffect(() => {
+    let active = true
+    if (!targetNames) return
+    const timer = setTimeout(() => {
+      void fetchFriendlyNames(targetNames.split(',')).then((result) => {
+        if (active) {
+          setNames(result.labels)
+          setNamesUnavailable(result.unavailable)
+        }
+      })
+    }, 400)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [targetNames])
 
   const loadMetadata = async () => {
     setError('')
@@ -51,7 +101,6 @@ export function FetchPage() {
         .map((attribute) => attribute.LogicalName!)
         .sort()
       const relationships = [...(data.ManyToOneRelationships ?? []), ...(data.OneToManyRelationships ?? [])]
-      setTargets(current)
       setTarget(selected.key)
       setMetadata({ target: selected.name, base: current[0].name, attributes: names, relationships })
       setColumn(names[0] ?? '')
@@ -71,8 +120,11 @@ export function FetchPage() {
       if (current[0].name !== metadata.base || current.find((item) => item.key === target)?.name !== metadata.target) {
         throw new Error('The query changed. Reload metadata before making guided edits.')
       }
-      setXml(operation(metadata))
+      setXml(formatFetchXml(operation(metadata)))
       setPreview(null)
+      setSelected(new Set())
+      setCapability(null)
+      setBulkReport(null)
       setError('')
       setMessage('XML updated. Review it before running.')
     } catch (err) {
@@ -89,18 +141,30 @@ export function FetchPage() {
     setError('')
     setMessage('')
     try {
+      const formatted = formatFetchXml(xml)
+      setXml(formatted)
       if (action === 'preview') {
-        const result = await fetchPreview(xml, controller.signal)
+        setCapability(null)
+        setBulkReport(null)
+        const result = await fetchPreview(formatted, controller.signal)
         if (controller.signal.aborted) throw new DOMException('Fetch cancelled.', 'AbortError')
         setPreview(result)
+        setSelected(new Set())
         setMessage(`Preview: ${result.data.length} rows returned. This is not a full count.`)
+        const state = await resolveStateTransitions(fetchEntityName(formatted))
+        if (controller.signal.aborted) throw new DOMException('Fetch cancelled.', 'AbortError')
+        if (state.supported && state.primaryIdAttribute !== result.uniqueidattribute) {
+          setCapability({ supported: false, reason: 'Primary ID metadata changed; run the preview again.' })
+        } else {
+          setCapability(state)
+        }
       } else {
         const options = { signal: controller.signal, onProgress: setProgress }
         if (action === 'count') {
-          const count = await countFetchRows(xml, options)
+          const count = await countFetchRows(formatted, options)
           setMessage(`Complete result-row count: ${count}. Live changes during paging may affect this result.`)
         } else {
-          const rows = await exportFetchRows(xml, options)
+          const rows = await exportFetchRows(formatted, options)
           downloadFetchRows(rows, action)
           setMessage(`Prepared ${rows.length} rows; download requested. Live changes during paging may affect this result.`)
         }
@@ -114,31 +178,73 @@ export function FetchPage() {
     }
   }
 
+  const format = () => {
+    try {
+      setXml(formatFetchXml(xml))
+      setError('')
+      setMessage('FetchXML formatted.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not format FetchXML.')
+    }
+  }
+  const eligible = (row: Record<string, unknown>) =>
+    prepareStateTransitionTargets([row[preview?.uniqueidattribute ?? '']]).ids.length === 1
+  const selectedValues = preview ? [...selected].map((index) => preview.data[index][preview.uniqueidattribute]) : []
+  const selectedIds = prepareStateTransitionTargets(selectedValues).ids
+  const projectionSafe = preview ? hasBaseIdProjection(xml, preview.uniqueidattribute) : false
+
+  const changeState = async (action: StateTransitionAction) => {
+    if (!capability?.supported || !projectionSafe || !selectedIds.length || busy) return
+    const table = friendlyTableName(capability.logicalName, names[capability.logicalName])
+    if (
+      !window.confirm(`${action === 'activate' ? 'Activate' : 'Deactivate'} ${selectedIds.length} selected ${table} record(s)?`)
+    )
+      return
+    const controller = new AbortController()
+    abort.current = controller
+    setBusy(true)
+    setCancelable(true)
+    setBulkProgress('')
+    setBulkReport(null)
+    setError('')
+    setMessage('')
+    try {
+      const result = await executeStateTransition(capability, action, selectedIds, {
+        signal: controller.signal,
+        onProgress: (progress) =>
+          setBulkProgress(
+            `${progress.completed}/${progress.total} processed; ${progress.succeeded} succeeded, ${progress.failed} failed.`
+          )
+      })
+      setBulkReport(result)
+      setSelected(new Set())
+      setCapability({ supported: false, reason: 'Run preview again before changing states; the displayed data may be stale.' })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'State change failed.')
+      setCapability({ supported: false, reason: 'Run preview again before changing states; the displayed data may be stale.' })
+    } finally {
+      abort.current = null
+      setBusy(false)
+      setCancelable(false)
+    }
+  }
+
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-8">
+    <div className="mx-auto max-w-screen-2xl space-y-5 p-6">
       <header>
         <h1 className="text-xl font-semibold">FetchXML</h1>
         <p className="text-sm text-slate-500">
           Paste and edit FetchXML, preview a page, or explicitly count or export all matching rows.
         </p>
-      </header>
-      <Field label="FetchXML">
-        {(id) => (
-          <textarea
-            id={id}
-            rows={10}
-            value={xml}
-            disabled={busy}
-            onChange={(event) => {
-              setXml(event.target.value)
-              setPreview(null)
-            }}
-            className={`${inputClass} font-mono`}
-            spellCheck={false}
-          />
+        {targets[0] && (
+          <p className="text-sm text-slate-500">Table: {friendlyTableName(targets[0].name, names[targets[0].name])}</p>
         )}
-      </Field>
-      <div className="flex flex-wrap gap-2">
+      </header>
+      <div
+        role="toolbar"
+        aria-label="Fetch commands"
+        className="sticky top-0 z-10 flex flex-wrap gap-2 border-b border-slate-200 bg-white py-3 dark:border-slate-800 dark:bg-slate-900"
+      >
         <Button disabled={busy} onClick={() => void run('preview')}>
           Run preview
         </Button>
@@ -151,157 +257,259 @@ export function FetchPage() {
         <Button disabled={busy} variant="secondary" onClick={() => void run('csv')}>
           Export CSV
         </Button>
-        {busy && cancelable && (
-          <Button variant="danger" onClick={() => abort.current?.abort()}>
-            Cancel
-          </Button>
-        )}
+        <Button disabled={busy} variant="secondary" onClick={format}>
+          Format
+        </Button>
+        <Button disabled={!busy || !cancelable} variant="danger" onClick={() => abort.current?.abort()}>
+          Cancel
+        </Button>
       </div>
-      {progress !== null && busy && <p role="status">Processed {progress} rows…</p>}
-      {message && (
-        <p role="status" className="text-sm">
-          {message}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-red-600">
-          {error}
-        </p>
-      )}
-      <details className="rounded-lg p-4 ring-1 ring-slate-300 dark:ring-slate-700">
-        <summary className="cursor-pointer font-medium">Guided XML additions</summary>
-        <fieldset disabled={busy}>
-          <p className="my-2 text-sm text-slate-500">
-            Load metadata, then add columns, conditions, or a base-table relationship. Existing XML is preserved; review changes.
-          </p>
-          <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Column/filter target">
-              {(id) => (
-                <Select
-                  id={id}
-                  value={target}
-                  onChange={(event) => {
-                    setTarget(event.target.value)
-                    setMetadata(null)
-                  }}
-                >
-                  <option value="">Base table</option>
-                  {targets
-                    .filter((item) => item.key)
-                    .map((item) => (
-                      <option key={item.key} value={item.key}>
-                        {item.key} ({item.name})
-                      </option>
-                    ))}
-                </Select>
-              )}
-            </Field>
-            <div className="flex items-end">
-              <Button disabled={busy} variant="secondary" onClick={() => void loadMetadata()}>
-                Load metadata
-              </Button>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0 space-y-5">
+          <Field label="FetchXML">
+            {(id) => (
+              <textarea
+                id={id}
+                rows={10}
+                value={xml}
+                disabled={busy}
+                onChange={(event) => {
+                  setXml(event.target.value)
+                  setPreview(null)
+                  setSelected(new Set())
+                  setCapability(null)
+                  setBulkReport(null)
+                }}
+                className={`${inputClass} font-mono`}
+                spellCheck={false}
+              />
+            )}
+          </Field>
+          {progress !== null && busy && <p role="status">Processed {progress} rows…</p>}
+          {message && (
+            <p role="status" className="text-sm">
+              {message}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-red-600">
+              {error}
+            </p>
+          )}
+          {bulkProgress && (
+            <p role="status" className="text-sm">
+              {bulkProgress}
+            </p>
+          )}
+          {bulkReport && (
+            <div role="status" className="space-y-1 text-sm">
+              <p>
+                {bulkReport.cancelled ? 'Cancelled. ' : ''}
+                {bulkReport.succeeded.length} succeeded, {bulkReport.failed.length} failed, {bulkReport.notAttempted.length} not
+                attempted.
+              </p>
+              {bulkReport.succeeded.map((id) => (
+                <p key={id}>Succeeded: {id}</p>
+              ))}
+              {bulkReport.failed.map(({ id, reason }) => (
+                <p key={id}>
+                  Failed: {id} — {reason}
+                </p>
+              ))}
+              {bulkReport.notAttempted.map((id) => (
+                <p key={id}>Not attempted: {id}</p>
+              ))}
+              {bulkReport.invalid.length > 0 && <p>Invalid IDs: {bulkReport.invalid.length}; no updates attempted.</p>}
             </div>
-            {metadata && (
-              <>
-                <Field label="Column">
-                  {(id) => (
-                    <Select id={id} value={column} onChange={(event) => setColumn(event.target.value)}>
-                      {metadata.attributes.map((name) => (
-                        <option key={name}>{name}</option>
-                      ))}
-                    </Select>
-                  )}
-                </Field>
-                <div className="flex items-end">
-                  <Button disabled={!column} variant="secondary" onClick={() => edit(() => addColumn(xml, target, column))}>
-                    Add column
-                  </Button>
+          )}
+          {preview && (
+            <section>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="secondary" onClick={() => setView('table')}>
+                  Table
+                </Button>
+                <Button variant="secondary" onClick={() => setView('json')}>
+                  JSON
+                </Button>
+                <span>
+                  {selected.size} rows selected ({selectedIds.length} unique records)
+                </span>
+                <Button
+                  disabled={busy || !capability?.supported || !projectionSafe || !selectedIds.length}
+                  variant="secondary"
+                  onClick={() => void changeState('activate')}
+                >
+                  Activate selected
+                </Button>
+                <Button
+                  disabled={busy || !capability?.supported || !projectionSafe || !selectedIds.length}
+                  variant="secondary"
+                  onClick={() => void changeState('deactivate')}
+                >
+                  Deactivate selected
+                </Button>
+              </div>
+              {!projectionSafe && (
+                <p className="text-sm text-slate-500">
+                  Include the unaliased base primary ID in the projection to change states.
+                </p>
+              )}
+              {capability && !capability.supported && (
+                <p className="text-sm text-slate-500">State actions unavailable: {capability.reason}</p>
+              )}
+              {view === 'table' ? (
+                <div className="mt-2 rounded bg-slate-950 p-3">
+                  <TerminalOutput
+                    output={{ type: CliResponseType.Table, response: preview, message: 'Preview only.', success: true }}
+                    selection={{
+                      selected,
+                      selectable: (row) => !busy && eligible(row),
+                      toggleRow: (index) =>
+                        setSelected((previous) => {
+                          const next = new Set(previous)
+                          if (next.has(index)) next.delete(index)
+                          else next.add(index)
+                          return next
+                        }),
+                      toggleAll: () =>
+                        setSelected((previous) => {
+                          const indices = preview.data.flatMap((row, index) => (eligible(row) ? [index] : []))
+                          return indices.every((index) => previous.has(index)) ? new Set() : new Set(indices)
+                        })
+                    }}
+                  />
                 </div>
-                <Field label="Filter operator">
-                  {(id) => (
-                    <Select id={id} value={operator} onChange={(event) => setOperator(event.target.value)}>
-                      <option value="eq">equals</option>
-                      <option value="ne">not equal</option>
-                      <option value="like">like</option>
-                      <option value="null">is null</option>
-                      <option value="not-null">is not null</option>
-                    </Select>
-                  )}
-                </Field>
-                <Field label="Filter value">
-                  {(id) => (
-                    <TextInput
-                      id={id}
-                      value={value}
-                      onChange={(event) => setValue(event.target.value)}
-                      disabled={operator === 'null' || operator === 'not-null'}
-                    />
-                  )}
-                </Field>
-                <div>
-                  <Button
-                    disabled={!column}
-                    variant="secondary"
-                    onClick={() => edit(() => addCondition(xml, target, column, operator, value))}
+              ) : (
+                <pre className="mt-2 max-h-96 overflow-auto rounded bg-slate-950 p-3 text-xs text-slate-100">
+                  {JSON.stringify(preview.data, null, 2)}
+                </pre>
+              )}
+            </section>
+          )}
+        </div>
+        <aside aria-label="Guided XML additions" className="rounded-lg p-4 ring-1 ring-slate-300 dark:ring-slate-700">
+          <h2 className="font-medium">Guided XML additions</h2>
+          <fieldset disabled={busy}>
+            <p className="my-2 text-sm text-slate-500">
+              Load metadata, then add columns, conditions, or a base-table relationship. Existing XML is preserved; review
+              changes.
+            </p>
+            {namesUnavailable && (
+              <p role="status" className="text-xs text-slate-500">
+                Some table names could not be loaded; showing logical names.
+              </p>
+            )}
+            <div className="grid gap-3">
+              <Field label="Column/filter target">
+                {(id) => (
+                  <Select
+                    id={id}
+                    value={target}
+                    onChange={(event) => {
+                      setTarget(event.target.value)
+                      setMetadata(null)
+                    }}
                   >
-                    Add filter
-                  </Button>
-                </div>
-                <div />
-                <Field label="Base table relationship">
-                  {(id) => (
-                    <Select id={id} value={relationship} onChange={(event) => setRelationship(event.target.value)}>
-                      {metadata.relationships.map((item) => (
-                        <option key={item.SchemaName} value={item.SchemaName}>
-                          {item.SchemaName}
+                    <option value="">
+                      {targets[0] ? friendlyTableName(targets[0].name, names[targets[0].name]) : 'Base table'}
+                    </option>
+                    {targets
+                      .filter((item) => item.key)
+                      .map((item) => (
+                        <option key={item.key} value={item.key}>
+                          {friendlyTableName(item.name, names[item.name])} — {item.key}
                         </option>
                       ))}
-                    </Select>
+                  </Select>
+                )}
+              </Field>
+              <div className="flex items-end">
+                <Button disabled={busy} variant="secondary" onClick={() => void loadMetadata()}>
+                  Load metadata
+                </Button>
+              </div>
+              {metadata && (
+                <>
+                  <Field label="Column">
+                    {(id) => (
+                      <Select id={id} value={column} onChange={(event) => setColumn(event.target.value)}>
+                        {metadata.attributes.map((name) => (
+                          <option key={name}>{name}</option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
+                  <div className="flex items-end">
+                    <Button disabled={!column} variant="secondary" onClick={() => edit(() => addColumn(xml, target, column))}>
+                      Add column
+                    </Button>
+                  </div>
+                  <Field label="Filter operator">
+                    {(id) => (
+                      <Select id={id} value={operator} onChange={(event) => setOperator(event.target.value)}>
+                        <option value="eq">equals</option>
+                        <option value="ne">not equal</option>
+                        <option value="like">like</option>
+                        <option value="null">is null</option>
+                        <option value="not-null">is not null</option>
+                      </Select>
+                    )}
+                  </Field>
+                  <Field label="Filter value">
+                    {(id) => (
+                      <TextInput
+                        id={id}
+                        value={value}
+                        onChange={(event) => setValue(event.target.value)}
+                        disabled={operator === 'null' || operator === 'not-null'}
+                      />
+                    )}
+                  </Field>
+                  <div>
+                    <Button
+                      disabled={!column}
+                      variant="secondary"
+                      onClick={() => edit(() => addCondition(xml, target, column, operator, value))}
+                    >
+                      Add filter
+                    </Button>
+                  </div>
+                  <div />
+                  <Field label="Base table relationship">
+                    {(id) => (
+                      <Select id={id} value={relationship} onChange={(event) => setRelationship(event.target.value)}>
+                        {metadata.relationships.map((item) => (
+                          <option key={item.SchemaName} value={item.SchemaName}>
+                            {item.SchemaName}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
+                  {relatedName && (
+                    <p className="text-sm text-slate-500">Related table: {friendlyTableName(relatedName, names[relatedName])}</p>
                   )}
-                </Field>
-                <div className="flex items-end">
-                  <Button
-                    disabled={!relationship}
-                    variant="secondary"
-                    onClick={() =>
-                      edit((current) => {
-                        const found = current.relationships.find((item) => item.SchemaName === relationship)
-                        if (!found) throw new Error('Relationship is no longer available.')
-                        return addRelationship(xml, found)
-                      })
-                    }
-                  >
-                    Add related table
-                  </Button>
-                </div>
-              </>
-            )}
-          </div>
-        </fieldset>
-      </details>
-      {preview && (
-        <section>
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => setView('table')}>
-              Table
-            </Button>
-            <Button variant="secondary" onClick={() => setView('json')}>
-              JSON
-            </Button>
-          </div>
-          {view === 'table' ? (
-            <div className="mt-2 rounded bg-slate-950 p-3">
-              <TerminalOutput
-                output={{ type: CliResponseType.Table, response: preview, message: 'Preview only.', success: true }}
-              />
+                  <div className="flex items-end">
+                    <Button
+                      disabled={!relationship}
+                      variant="secondary"
+                      onClick={() =>
+                        edit((current) => {
+                          const found = current.relationships.find((item) => item.SchemaName === relationship)
+                          if (!found) throw new Error('Relationship is no longer available.')
+                          return addRelationship(xml, found)
+                        })
+                      }
+                    >
+                      Add related table
+                    </Button>
+                  </div>
+                </>
+              )}
             </div>
-          ) : (
-            <pre className="mt-2 max-h-96 overflow-auto rounded bg-slate-950 p-3 text-xs text-slate-100">
-              {JSON.stringify(preview.data, null, 2)}
-            </pre>
-          )}
-        </section>
-      )}
+          </fieldset>
+        </aside>
+      </div>
     </div>
   )
 }

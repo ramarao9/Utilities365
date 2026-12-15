@@ -43,10 +43,23 @@ function useCopyFeedback() {
   return { copy, message }
 }
 
-export const TerminalOutput = memo(function TerminalOutput({ output }: { output: CliResponse }) {
+interface TableSelection {
+  selected: Set<number>
+  selectable: (row: Record<string, unknown>) => boolean
+  toggleRow: (index: number) => void
+  toggleAll: () => void
+}
+
+export const TerminalOutput = memo(function TerminalOutput({
+  output,
+  selection
+}: {
+  output: CliResponse
+  selection?: TableSelection
+}) {
   switch (output.type) {
     case CliResponseType.Table:
-      return <TableOutput output={output} />
+      return <TableOutput output={output} selection={selection} />
     case CliResponseType.JSON:
       return (
         <div className="py-1 text-xs [&_ul]:!bg-transparent">
@@ -83,11 +96,14 @@ function Line({ children, className }: { children: React.ReactNode; className?: 
   )
 }
 
-function TableOutput({ output }: { output: CliResponse }) {
+function TableOutput({ output, selection }: { output: CliResponse; selection?: TableSelection }) {
   const data = (output.response?.data ?? []) as Record<string, unknown>[]
   const idKey = output.response?.uniqueidattribute as string | undefined
   const columns = useMemo(() => [...new Set(data.flatMap((row) => Object.keys(row)))], [data])
   const { copy, message } = useCopyFeedback()
+  const selectable = selection
+    ? data.map((row, index) => (selection.selectable(row) ? index : -1)).filter((index) => index >= 0)
+    : []
 
   if (columns.length === 0) return <Line>{output.message}</Line>
 
@@ -97,6 +113,17 @@ function TableOutput({ output }: { output: CliResponse }) {
         <table className="min-w-full text-left font-mono text-xs">
           <thead className="sticky top-0 bg-slate-800 text-slate-300">
             <tr>
+              {selection && (
+                <th scope="col" className="px-3 py-2">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all eligible preview rows"
+                    checked={selectable.length > 0 && selectable.every((index) => selection.selected.has(index))}
+                    disabled={selectable.length === 0}
+                    onChange={selection.toggleAll}
+                  />
+                </th>
+              )}
               {columns.map((c) => (
                 <th key={c} className="px-3 py-2 font-semibold whitespace-nowrap">
                   {c}
@@ -107,6 +134,17 @@ function TableOutput({ output }: { output: CliResponse }) {
           <tbody className="divide-y divide-slate-800">
             {data.map((row, i) => (
               <tr key={`${idKey ? String(row[idKey]) : ''}_${i}`} className="hover:bg-slate-800/60">
+                {selection && (
+                  <td className="px-3 py-1.5">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select preview row ${i + 1}`}
+                      checked={selection.selected.has(i)}
+                      disabled={!selection.selectable(row)}
+                      onChange={() => selection.toggleRow(i)}
+                    />
+                  </td>
+                )}
                 {columns.map((c) => {
                   const value = row[c]
                   return (

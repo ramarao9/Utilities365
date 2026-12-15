@@ -46,7 +46,7 @@ export const create = (data: object, collection: string) => api().create<object,
 
 export const update = (key: string, data: object, collection: string, prefer?: string | string[], select?: string[]) => {
   const preferList = Array.isArray(prefer) ? prefer : prefer ? [prefer] : []
-  return api().update({
+  return api().update<object, object | boolean>({
     key,
     collection,
     data,

@@ -144,6 +144,12 @@ The CLI displays at most 100 array entries per response, including nested JSON; 
 
 The **FetchXML** tool is available in all three flavors. Paste a query and run a preview, switch between table and JSON, or explicitly count or export all matching rows. The optional guided editor uses Dataverse metadata to add columns, conditions and relationships to the editable XML; it does not visually round-trip every FetchXML feature. Load metadata again after changing the query's tables. Permissions to read metadata and queried data are required.
 
+![FetchXML editor with command toolbar and guided panel, shown disconnected without organization data](resources/fetch-tool.png)
+
+The toolbar formats XML before preview, count and export; **Format** also works independently. Formatting preserves attributes and text values, and supports declarations, comments and namespaces. It rejects document types, CDATA and `xml:space` rather than changing whitespace-sensitive content. Guided additions appear beside the editor on wide screens and below it on narrow screens.
+
+Preview-table checkboxes select the current page only. **Activate selected** and **Deactivate selected** require confirmation and operate on unique base-record IDs, even when joins repeat rows. Include the unaliased primary ID in the base projection. Actions are disabled if IDs, metadata or a safely identifiable active/inactive state and default status are unavailable; child, activity, intersect and enforced-transition tables are not supported. State labels must unambiguously identify active and inactive; customized or non-English-only labels may not be recognized. The operation reports individual outcomes and stops between records on cancellation. A network error can leave the outcome of an individual request uncertain; refresh the preview before retrying.
+
 The CLI also prompts for pasted XML. Submit the multiline prompt with Ctrl+Enter (Cmd+Enter on macOS):
 
 ```text

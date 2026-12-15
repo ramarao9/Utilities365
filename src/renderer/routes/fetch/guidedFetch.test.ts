@@ -40,4 +40,12 @@ describe('guided FetchXML additions', () => {
       'distinct'
     )
   })
+
+  it('preserves declarations and refuses narrowing an implicit all-column base projection', () => {
+    const xml = `<?xml version="1.0"?><!--kept--><fetch><entity name="account"><attribute name="name"/></entity></fetch>`
+    const updated = addColumn(xml, '', 'accountnumber')
+    expect(updated).toMatch(/^<\?xml version="1.0"\?>/)
+    expect(updated).toContain('<!--kept-->')
+    expect(() => addColumn('<fetch><entity name="account"/></fetch>', '', 'name')).toThrow('already selects all columns')
+  })
 })

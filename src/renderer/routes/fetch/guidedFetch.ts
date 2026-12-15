@@ -51,9 +51,17 @@ function logicalName(value: string) {
   return value
 }
 
+function serialize(doc: Document, original: string): string {
+  const declaration = original.match(/^\s*(<\?xml\s[\s\S]*?\?>)/)?.[1]
+  return (declaration ? `${declaration}\n` : '') + new XMLSerializer().serializeToString(doc)
+}
+
 export function addColumn(xml: string, targetKey: string, name: string) {
   const { doc, entity } = parse(xml)
   const target = getTarget(entity, targetKey)
+  if (target === entity && !Array.from(target.children).some((child) => child.tagName === 'attribute')) {
+    throw new Error('The base query already selects all columns. Edit the XML directly to replace that projection.')
+  }
   if (
     Array.from(target.children).some(
       (child) => child.tagName === 'all-attributes' || (child.tagName === 'attribute' && child.getAttribute('name') === name)
@@ -64,7 +72,7 @@ export function addColumn(xml: string, targetKey: string, name: string) {
   const attr = doc.createElement('attribute')
   attr.setAttribute('name', logicalName(name))
   target.insertBefore(attr, target.firstChild)
-  return new XMLSerializer().serializeToString(doc)
+  return serialize(doc, xml)
 }
 
 export function addCondition(xml: string, targetKey: string, name: string, operator: string, value: string) {
@@ -79,7 +87,7 @@ export function addCondition(xml: string, targetKey: string, name: string, opera
   if (!['null', 'not-null'].includes(operator)) condition.setAttribute('value', value)
   filter.appendChild(condition)
   target.appendChild(filter)
-  return new XMLSerializer().serializeToString(doc)
+  return serialize(doc, xml)
 }
 
 export function addRelationship(xml: string, relationship: Relationship) {
@@ -102,5 +110,5 @@ export function addRelationship(xml: string, relationship: Relationship) {
   link.setAttribute('alias', `related${index}`)
   link.setAttribute('link-type', 'inner')
   entity.appendChild(link)
-  return new XMLSerializer().serializeToString(doc)
+  return serialize(doc, xml)
 }
