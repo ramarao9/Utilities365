@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   exportFetchRows: vi.fn(),
   downloadFetchRows: vi.fn(),
   retrieveAttributes: vi.fn(),
+  retrieveEntitites: vi.fn(),
   retrieveEntity: vi.fn(),
   resolveStateTransitions: vi.fn(),
   executeStateTransition: vi.fn()
@@ -24,6 +25,7 @@ vi.mock('@/lib/fetchAll', () => ({
 }))
 vi.mock('@/lib/dataverse', () => ({
   retrieveAttributes: mocks.retrieveAttributes,
+  retrieveEntitites: mocks.retrieveEntitites,
   retrieveEntity: mocks.retrieveEntity,
   executeFetchXml: vi.fn()
 }))
@@ -38,6 +40,9 @@ vi.mock('./stateTransitions', async (importOriginal) => {
 
 beforeEach(() => {
   mocks.resolveStateTransitions.mockResolvedValue({ supported: false, reason: 'Unsupported state model.' })
+  mocks.retrieveAttributes.mockResolvedValue({ value: [] })
+  mocks.retrieveEntitites.mockResolvedValue({ value: [] })
+  mocks.retrieveEntity.mockResolvedValue({ ManyToOneRelationships: [], OneToManyRelationships: [] })
 })
 afterEach(() => {
   cleanup()
@@ -72,8 +77,7 @@ describe('FetchXML tool', () => {
     mocks.retrieveAttributes.mockResolvedValue({ value: [{ LogicalName: 'accountnumber', IsValidForRead: true }] })
     mocks.retrieveEntity.mockResolvedValue({ ManyToOneRelationships: [], OneToManyRelationships: [] })
     render(<FetchPage />)
-    fireEvent.click(screen.getByRole('button', { name: 'Load metadata' }))
-    await screen.findByText('Metadata loaded for account.')
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Add column' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: 'Add column' }))
     expect((screen.getByLabelText('FetchXML') as HTMLTextAreaElement).value).toContain('name="accountnumber"')
     expect((screen.getByLabelText('FetchXML') as HTMLTextAreaElement).value).toContain('name="name"')
@@ -103,11 +107,99 @@ describe('FetchXML tool', () => {
   it('shows a persistent responsive guided rail and formats without running', () => {
     render(<FetchPage />)
     expect(screen.getByRole('toolbar', { name: 'Fetch commands' }).className).toContain('sticky')
-    expect(screen.getByRole('complementary', { name: 'Guided XML additions' }).parentElement?.className).toContain('lg:grid-cols')
+    expect(screen.getByRole('complementary', { name: 'Query builder' }).parentElement?.className).toContain('lg:grid-cols')
+    for (const section of ['Target', 'Columns', 'Filters', 'Related tables'])
+      expect(screen.getByRole('heading', { name: section })).toBeTruthy()
     fireEvent.change(screen.getByLabelText('FetchXML'), { target: { value: '<fetch><entity name="account"/></fetch>' } })
     fireEvent.click(screen.getByRole('button', { name: 'Format' }))
     expect((screen.getByLabelText('FetchXML') as HTMLTextAreaElement).value).toContain('\n  <entity')
     expect(mocks.fetchPreview).not.toHaveBeenCalled()
+  })
+
+  it('reloads metadata for a changed base table, resets stale controls, and preserves raw XML', async () => {
+    mocks.retrieveAttributes.mockImplementation(async (key: string) => ({
+      value: [{ LogicalName: key.includes('contact') ? 'fullname' : 'accountnumber', IsValidForRead: true }]
+    }))
+    mocks.retrieveEntity.mockImplementation(async (key: string, _select: unknown, expand: unknown) =>
+      expand
+        ? {
+            ManyToOneRelationships: [
+              {
+                SchemaName: key.includes('contact') ? 'contact_rel' : 'account_rel',
+                ReferencingEntity: key.includes('contact') ? 'contact' : 'account',
+                ReferencedEntity: 'accountkpitem'
+              }
+            ],
+            OneToManyRelationships: []
+          }
+        : { DisplayName: { UserLocalizedLabel: { Label: key.includes('contact') ? 'Contact' : 'Account' } } }
+    )
+    render(<FetchPage />)
+    await waitFor(() => expect((screen.getByLabelText('Column') as HTMLSelectElement).value).toBe('accountnumber'))
+    fireEvent.change(screen.getByLabelText('Filter operator'), { target: { value: 'like' } })
+    fireEvent.change(screen.getByLabelText('Filter value'), { target: { value: 'old filter' } })
+    const updated = '<fetch><entity name="contact"><attribute name="fullname"/></entity></fetch>'
+    fireEvent.change(screen.getByLabelText('FetchXML'), { target: { value: updated } })
+    expect((screen.getByLabelText('FetchXML') as HTMLTextAreaElement).value).toBe(updated)
+    expect((screen.getByLabelText('Filter value') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('Filter operator') as HTMLSelectElement).value).toBe('eq')
+    expect((screen.getByRole('button', { name: 'Add column' }) as HTMLButtonElement).disabled).toBe(true)
+    await waitFor(() => expect((screen.getByLabelText('Column') as HTMLSelectElement).value).toBe('fullname'))
+    expect((screen.getByLabelText('Filter column') as HTMLSelectElement).value).toBe('fullname')
+    expect((screen.getByLabelText('Base table relationship') as HTMLSelectElement).value).toBe('contact_rel')
+    expect((screen.getByLabelText('FetchXML') as HTMLTextAreaElement).value).toBe(updated)
+  })
+
+  it('ignores a stale metadata response after the base table changes', async () => {
+    let finishAccount!: (value: { value: { LogicalName: string }[] }) => void
+    const pending = new Promise<{ value: { LogicalName: string }[] }>((resolve) => {
+      finishAccount = resolve
+    })
+
+    mocks.retrieveAttributes.mockImplementation((key: string) =>
+      key.includes('account') ? pending : Promise.resolve({ value: [{ LogicalName: 'fullname' }] })
+    )
+    render(<FetchPage />)
+    await waitFor(() =>
+      expect(mocks.retrieveAttributes).toHaveBeenCalledWith("LogicalName='account'", undefined, expect.any(Array))
+    )
+    fireEvent.change(screen.getByLabelText('FetchXML'), { target: { value: '<fetch><entity name="contact"/></fetch>' } })
+    await waitFor(() => expect((screen.getByLabelText('Column') as HTMLSelectElement).value).toBe('fullname'))
+    finishAccount({ value: [{ LogicalName: 'stale_column' }] })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect((screen.getByLabelText('Column') as HTMLSelectElement).value).toBe('fullname')
+  })
+
+  it('surfaces synchronous metadata failures and permits a retry', async () => {
+    mocks.retrieveAttributes.mockImplementationOnce(() => { throw new Error('Not connected to an environment.') })
+    render(<FetchPage />)
+    expect((await screen.findByRole('alert')).textContent).toContain('Not connected to an environment.')
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Reload metadata' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Reload metadata' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('shows localized base and related table names with logical names', async () => {
+    mocks.retrieveEntity.mockImplementation(async (key: string, _select: unknown, expand: unknown) =>
+      expand
+        ? {
+            ManyToOneRelationships: [
+              { SchemaName: 'account_kpi', ReferencingEntity: 'account', ReferencedEntity: 'accountkpitem' }
+            ],
+            OneToManyRelationships: []
+          }
+        : { DisplayName: { UserLocalizedLabel: { Label: key.includes('accountkpitem') ? 'Account KPI Item' : 'Account' } } }
+    )
+    mocks.retrieveEntitites.mockResolvedValue({
+      value: [{ LogicalName: 'accountkpitem', DisplayName: { UserLocalizedLabel: { Label: 'Account KPI Item' } } }]
+    })
+    render(<FetchPage />)
+    fireEvent.change(screen.getByLabelText('FetchXML'), {
+      target: { value: '<fetch><entity name="account"><link-entity name="accountkpitem" alias="related1"/></entity></fetch>' }
+    })
+    await screen.findByRole('option', { name: 'Account (account)' })
+    expect(await screen.findByRole('option', { name: 'Account KPI Item (accountkpitem) — related1' })).toBeTruthy()
+    expect(await screen.findByRole('option', { name: 'Account KPI Item (accountkpitem) — account_kpi' })).toBeTruthy()
   })
 
   it('formats the query before full count and export', async () => {
