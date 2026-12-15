@@ -5,6 +5,7 @@ import type { ConnectionSummary, NewConnectionInput, SignInRequest } from '@shar
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
+import { Field, TextInput } from '@/components/ui/Field'
 import { resetDataverse, retrieveAll } from '@/lib/dataverse'
 import { useSession } from '@/store/session'
 import { ConnectionForm } from './ConnectionForm'
@@ -21,6 +22,11 @@ export function AuthPage() {
   const [mode, setMode] = useState<Mode>(connections.length ? { kind: 'list' } : { kind: 'new' })
   const [busy, setBusy] = useState<{ id?: string; interactive: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const query = search.trim().toLowerCase()
+  const filteredConnections = connections.filter((connection) =>
+    [connection.name, connection.orgUrl, connection.username ?? ''].some((value) => value.toLowerCase().includes(query))
+  )
 
   const signIn = async (request: SignInRequest, interactive: boolean) => {
     setError(null)
@@ -97,8 +103,18 @@ export function AuthPage() {
               </Button>
             </div>
 
+            <div className="px-5 py-3">
+              <Field label="Search saved connections">
+                {(id) => (
+                  <TextInput id={id} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+                )}
+              </Field>
+            </div>
+            {filteredConnections.length === 0 && (
+              <p role="status" className="px-5 pb-3 text-sm text-slate-500">No matching connections.</p>
+            )}
             <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-              {connections.map((c) => (
+              {filteredConnections.map((c) => (
                 <li key={c.id} className="flex items-center gap-4 px-5 py-3">
                   <span className="grid size-9 shrink-0 place-items-center rounded-md bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                     {c.authType === 'clientCredentials' ? <KeyRound className="size-4" /> : <UserRound className="size-4" />}

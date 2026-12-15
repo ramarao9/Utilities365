@@ -130,7 +130,8 @@ function TableOutput({ output }: { output: CliResponse }) {
           </tbody>
         </table>
       </div>
-      <p className="mt-1 text-xs text-slate-500">Total records: {data.length}</p>
+      <p className="mt-1 text-xs text-slate-500">Displayed records: {data.length}</p>
+      {output.message && <p className="mt-1 text-xs text-slate-500">{output.message}</p>}
       <p role="status" className="mt-1 text-xs text-slate-300">
         {message}
       </p>

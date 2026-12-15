@@ -11,6 +11,7 @@ import { IntelliSenseMenu, groupVerbs, type VerbGroup } from '@/components/cli/I
 import { TerminalOutput } from '@/components/cli/TerminalOutput'
 import { Spinner } from '@/components/ui/Spinner'
 import { useCliSession } from '@/store/cliSession'
+import { limitCliResult } from './limitResults'
 
 interface Suggestions {
   groups: VerbGroup[]
@@ -107,9 +108,16 @@ export function CliPage() {
     }
 
     if (!isStep) pushHistory(echo)
-    if (cliData.cliOutput?.render) {
+    if (
+      cliData.cliOutput?.render &&
+      response.type !== CliResponseType.RequestAdditionalUserInput &&
+      response.type !== CliResponseType.RequestAdditionalMultiLineUserInput &&
+      response.type !== CliResponseType.Error
+    ) {
       response = { ...response, type: cliData.cliOutput.format.toUpperCase() as CliResponseType }
     }
+    const limited = limitCliResult(response.response)
+    response = { ...response, response: limited.value }
     setVariable(cliData.outputVariable || 'result', response.response)
 
     const echoLine: CliResponse = { type: CliResponseType.TEXT, success: true, message: isStep ? echo : `>${echo}` }
@@ -128,7 +136,10 @@ export function CliPage() {
         step: input.step
       })
     } else {
-      append(echoLine, response)
+      const notice: CliResponse[] = limited.truncated
+        ? [{ type: CliResponseType.TEXT, success: true, message: 'Output truncated to at most 100 array entries.' }]
+        : []
+      append(echoLine, response, ...notice)
       pendingCommand.current = null
       setInput({ text: '' })
     }

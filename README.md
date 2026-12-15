@@ -49,6 +49,8 @@ For Electron desktop, Utilities365 signs in with **your own** Entra ID app regis
 | **Client secret**            | Application connections only.                                                                                                              |
 | **Remember this connection** | Saves the connection on this device, along with an encrypted sign-in cache and, for applications, the encrypted client secret.             |
 
+On the desktop saved-connections screen, search by connection name, environment URL or username. The standalone browser and model-driven web-resource flavors do not have a saved-connections list.
+
 ### Security
 
 - Desktop sign-in runs in the Electron **main process**, using the system browser with PKCE. The renderer never sees refresh tokens or client secrets, only short-lived access tokens.
@@ -135,6 +137,8 @@ Some of these operations could include testing, grabbing the metadata or quickly
 ![](https://ramarao.blob.core.windows.net/utilities365/SampleQuery.jpg)
 
 For a complete list of commands refer to the Wiki.
+
+The CLI displays at most 100 array entries per response, including nested JSON; the same limit applies to output variables. A truncation notice appears when additional entries were omitted. Table output shows the number displayed, not a complete result count. `execute fetchxml` accepts pasted XML and resolves the table by its logical name; it previews returned rows and does not provide an exact count or full export.
 
 # Development
 
