@@ -4,7 +4,7 @@ export const TARGET_EXECUTE_FETCH_XML_NAME = 'fetchxml'
 
 export const TARGET_EXECUTE_FETCH_XML: CLIVerb = {
   name: TARGET_EXECUTE_FETCH_XML_NAME,
-  description: '',
+  description: 'Paste FetchXML; use --output json, --count, or --export json|csv.',
   type: IntelliSenseType.Target
 }
 

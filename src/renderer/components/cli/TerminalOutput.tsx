@@ -50,6 +50,7 @@ export const TerminalOutput = memo(function TerminalOutput({ output }: { output:
     case CliResponseType.JSON:
       return (
         <div className="py-1 text-xs [&_ul]:!bg-transparent">
+          {output.message && <p className="text-slate-400">{output.message}</p>}
           <JSONTree
             data={output.response}
             theme={jsonTheme}

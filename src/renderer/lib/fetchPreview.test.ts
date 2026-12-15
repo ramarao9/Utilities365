@@ -15,7 +15,7 @@ describe('FetchXML preview', () => {
   it('resolves metadata using the base entity and preserves the original query', async () => {
     const xml = "<fetch><entity alias='a' name='account'><link-entity name='contact'/></entity></fetch>"
     expect(await fetchPreview(xml)).toEqual({ uniqueidattribute: 'accountid', data: [{ accountid: '1' }] })
-    expect(mocks.executeFetchXml).toHaveBeenCalledWith('accounts', xml)
+    expect(mocks.executeFetchXml).toHaveBeenCalledWith('accounts', xml, undefined)
   })
 
   it.each([

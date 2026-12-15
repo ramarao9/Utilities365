@@ -22,6 +22,7 @@ export const router = createHashRouter([
       { index: true, loader: () => redirect('/home') },
       { path: 'home', lazy: { Component: async () => (await import('@/routes/home/HomePage')).HomePage } },
       { path: 'cli', lazy: { Component: async () => (await import('@/routes/cli/CliPage')).CliPage } },
+      { path: 'fetch', lazy: { Component: async () => (await import('@/routes/fetch/FetchPage')).FetchPage } },
       {
         path: 'guid-search',
         lazy: {

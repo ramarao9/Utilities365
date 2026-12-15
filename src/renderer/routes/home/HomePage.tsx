@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { BookOpen, Bug, ExternalLink, Search, Terminal } from 'lucide-react'
+import { BookOpen, Bug, ExternalLink, FileCode, Search, Terminal } from 'lucide-react'
 import { Link } from 'react-router'
 import { useSession } from '@/store/session'
 
@@ -45,6 +45,7 @@ export function HomePage() {
           title="GUID Search"
           text="Find which table a record id belongs to across your environment."
         />
+        <Tile to="/fetch" Icon={FileCode} title="FetchXML" text="Preview queries, count rows and export results." />
       </section>
 
       <section className="grid gap-6 sm:grid-cols-2">

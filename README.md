@@ -138,7 +138,27 @@ Some of these operations could include testing, grabbing the metadata or quickly
 
 For a complete list of commands refer to the Wiki.
 
-The CLI displays at most 100 array entries per response, including nested JSON; the same limit applies to output variables. A truncation notice appears when additional entries were omitted. Table output shows the number displayed, not a complete result count. `execute fetchxml` accepts pasted XML and resolves the table by its logical name; it previews returned rows and does not provide an exact count or full export.
+The CLI displays at most 100 array entries per response, including nested JSON; the same limit applies to output variables. A truncation notice appears when additional entries were omitted. Table output shows the number displayed, not a complete result count.
+
+### FetchXML
+
+The **FetchXML** tool is available in all three flavors. Paste a query and run a preview, switch between table and JSON, or explicitly count or export all matching rows. The optional guided editor uses Dataverse metadata to add columns, conditions and relationships to the editable XML; it does not visually round-trip every FetchXML feature. Load metadata again after changing the query's tables. Permissions to read metadata and queried data are required.
+
+The CLI also prompts for pasted XML. Submit the multiline prompt with Ctrl+Enter (Cmd+Enter on macOS):
+
+```text
+execute fetchxml
+execute fetchxml --output json
+execute fetchxml --count
+execute fetchxml --export json
+execute fetchxml --export csv
+```
+
+Preview shows only the returned page; it is not a full count. Full count and export page through results independently of the 100-entry CLI display limit. The count counts result rows, including duplicates produced by joins, and honors `top`. Count projects the base table's primary ID only. Progress and cancellation are available for full operations; an error or cancellation never downloads a partial export. Live data changes during paging can affect counts and exports.
+
+For safe paging and primary-ID projection, full operations reject distinct or aggregate/grouped queries, alias-based ordering, existing paging attributes and unsupported link types. Linked entities must have unique aliases and use `inner` or `outer` joins; move link-entity orders to the base entity using `entityname`. Stable primary-ID ordering is appended to non-`top` queries. `top` is not combined with paging and must be at most 5,000; if the host cannot return the complete `top` result in one request, the operation fails rather than reporting a partial result. When a paging cookie is unavailable, Dataverse simple paging cannot retrieve beyond 50,000 rows; the tool reports an error at the boundary when completeness cannot be established. Refine the query or use a supported cookie-based query.
+
+Exports are created locally as JSON or UTF-8 CSV and can require substantial browser memory for large result sets. CSV quotes fields and prefixes spreadsheet-formula-like values with an apostrophe to reduce formula injection. Downloads require browser or host permission; model-driven app policies may prevent them. No live Dataverse environment was available to verify paging, permissions or web-resource downloads; validate these in your own environment before relying on full exports or counts.
 
 # Development
 

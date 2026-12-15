@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useNavigate, useNavigation } from 'react-router'
-import { Database, Home, LogOut, Moon, Search, Sun, Terminal } from 'lucide-react'
+import { Database, FileCode, Home, LogOut, Moon, Search, Sun, Terminal } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { currentTheme, setTheme, type Theme } from '@/lib/theme'
 import { useSession } from '@/store/session'
@@ -10,6 +10,7 @@ import { isWebResource } from '@/lib/platform'
 const nav = [
   { to: '/home', label: 'Home', Icon: Home },
   { to: '/cli', label: 'CLI', Icon: Terminal },
+  { to: '/fetch', label: 'FetchXML', Icon: FileCode },
   { to: '/guid-search', label: 'GUID Search', Icon: Search }
 ]
 
@@ -98,7 +99,11 @@ export function AppShell() {
         </div>
       </header>
 
-      {signOutError && <p role="alert" className="px-4 py-2 text-sm text-red-600">{signOutError}</p>}
+      {signOutError && (
+        <p role="alert" className="px-4 py-2 text-sm text-red-600">
+          {signOutError}
+        </p>
+      )}
 
       <div
         aria-hidden

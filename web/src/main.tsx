@@ -22,28 +22,43 @@ function start(): void {
   if (__WEB_RESOURCE__) {
     useSession.getState().setSession(hostSession(window.GetGlobalContext?.(), window.location.origin))
   }
-  const requireSession = () => isSignedIn() ? null : redirect('/auth')
+  const requireSession = () => (isSignedIn() ? null : redirect('/auth'))
   const router = createHashRouter([
-    ...(__WEB_RESOURCE__ ? [] : [{
-      path: '/auth',
-      lazy: { Component: async () => (await import('./BrowserAuth')).BrowserAuth }
-    }]),
+    ...(__WEB_RESOURCE__
+      ? []
+      : [
+          {
+            path: '/auth',
+            lazy: { Component: async () => (await import('./BrowserAuth')).BrowserAuth }
+          }
+        ]),
     {
-      path: '/', Component: AppShell, ErrorBoundary: RouteError, loader: requireSession,
+      path: '/',
+      Component: AppShell,
+      ErrorBoundary: RouteError,
+      loader: requireSession,
       children: [
         { index: true, loader: () => redirect('/home') },
         { path: 'home', lazy: { Component: async () => (await import('@/routes/home/HomePage')).HomePage } },
         { path: 'cli', lazy: { Component: async () => (await import('@/routes/cli/CliPage')).CliPage } },
-        { path: 'guid-search', lazy: {
-          loader: async () => (await import('@/routes/guid-search/GuidSearchPage')).guidSearchLoader,
-          Component: async () => (await import('@/routes/guid-search/GuidSearchPage')).GuidSearchPage
-        } }
+        { path: 'fetch', lazy: { Component: async () => (await import('@/routes/fetch/FetchPage')).FetchPage } },
+        {
+          path: 'guid-search',
+          lazy: {
+            loader: async () => (await import('@/routes/guid-search/GuidSearchPage')).guidSearchLoader,
+            Component: async () => (await import('@/routes/guid-search/GuidSearchPage')).GuidSearchPage
+          }
+        }
       ]
     },
     { path: '*', loader: () => redirect(__WEB_RESOURCE__ ? '/home' : '/auth') }
   ])
   applyTheme()
-  createRoot(document.getElementById('root')!).render(<StrictMode><RouterProvider router={router} /></StrictMode>)
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <RouterProvider router={router} />
+    </StrictMode>
+  )
 }
 
 try {

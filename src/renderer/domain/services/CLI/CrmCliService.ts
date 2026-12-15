@@ -8,7 +8,10 @@ import IsEmpty from '../../helpers/isEmpty'
 
 import { CliResponse, CliResponseType } from '../../interfaces/CliResponse'
 
-export const PerformCrmAction = async (cliData: any): Promise<CliResponse> => {
+export const PerformCrmAction = async (
+  cliData: any,
+  options?: { signal?: AbortSignal; onProgress?: (rows: number) => void }
+): Promise<CliResponse> => {
   let cliResponse: CliResponse = {
     type: CliResponseType.None,
     message: '',
@@ -26,7 +29,7 @@ export const PerformCrmAction = async (cliData: any): Promise<CliResponse> => {
       break
 
     case 'execute':
-      cliResponse = await handleCrmExecuteActions(cliData)
+      cliResponse = await handleCrmExecuteActions(cliData, options)
       break
 
     case 'create':

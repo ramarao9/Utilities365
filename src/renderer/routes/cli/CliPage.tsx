@@ -30,6 +30,9 @@ export function CliPage() {
   const [activeIndex, setActiveIndex] = useState(-1)
   const [historyIndex, setHistoryIndex] = useState(-1)
   const [busy, setBusy] = useState(false)
+  const [cancelable, setCancelable] = useState(false)
+  const [progress, setProgress] = useState<number | null>(null)
+  const abort = useRef<AbortController | null>(null)
 
   const inputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -100,9 +103,13 @@ export function CliPage() {
 
   const run = async (cliData: CliData, echo: string, isStep: boolean) => {
     setBusy(true)
+    setCancelable(cliData.action?.toLowerCase() === 'execute' && cliData.target?.toLowerCase() === 'fetchxml' && isStep)
+    setProgress(null)
+    const controller = new AbortController()
+    abort.current = controller
     let response: CliResponse
     try {
-      response = await PerformCrmAction(cliData)
+      response = await PerformCrmAction(cliData, { signal: controller.signal, onProgress: setProgress })
     } catch (err) {
       response = { type: CliResponseType.Error, success: false, message: (err as Error).message || 'Command failed.' }
     }
@@ -145,6 +152,8 @@ export function CliPage() {
     }
     setHistoryIndex(-1)
     setBusy(false)
+    setCancelable(false)
+    abort.current = null
   }
 
   const execute = async () => {
@@ -257,6 +266,11 @@ export function CliPage() {
         >
           <Eraser className="size-3.5" /> Clear
         </button>
+        {busy && cancelable && (
+          <button type="button" onClick={() => abort.current?.abort()} className="rounded px-2 py-1 hover:bg-slate-800">
+            Cancel Fetch
+          </button>
+        )}
       </div>
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto px-4 py-3" onClick={() => !busy && inputRef.current?.focus()}>
@@ -267,6 +281,7 @@ export function CliPage() {
         {busy ? (
           <div className="py-1 text-slate-400">
             <Spinner className="size-4" />
+            {progress !== null && <span>Processed {progress} rows</span>}
           </div>
         ) : multiStep ? (
           <div className="py-1">

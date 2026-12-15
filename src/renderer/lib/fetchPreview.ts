@@ -13,14 +13,15 @@ export function fetchEntityName(xml: string): string {
   return name
 }
 
-export async function fetchPreview(xml: string) {
+export async function fetchPreview(xml: string, signal?: AbortSignal) {
   const name = fetchEntityName(xml)
   const metadata = await retrieveEntity(`LogicalName='${name}'`, ['LogicalName', 'EntitySetName', 'PrimaryIdAttribute'])
   const entity = metadata as { EntitySetName?: string; PrimaryIdAttribute?: string }
   if (!entity.EntitySetName || !entity.PrimaryIdAttribute) {
     throw new Error(`Metadata for ${name} is unavailable or missing its entity set and primary ID.`)
   }
-  const response = await executeFetchXml(entity.EntitySetName, xml)
+  if (signal?.aborted) throw new DOMException('Fetch cancelled.', 'AbortError')
+  const response = await executeFetchXml(entity.EntitySetName, xml, signal)
   const rows = response.value.map((row: Record<string, unknown>) => {
     const result = { ...row }
     delete result['@odata.etag']

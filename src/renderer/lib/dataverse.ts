@@ -58,7 +58,16 @@ export const update = (key: string, data: object, collection: string, prefer?: s
 export const executeUnboundFunction = (name: string, parameters?: Record<string, unknown>) =>
   api().callFunction({ name, parameters })
 
-export const executeFetchXml = (collection: string, fetchXml: string) => api().fetch({ collection, fetchXml })
+export const executeFetchXml = (collection: string, fetchXml: string, signal?: AbortSignal) =>
+  api().fetch({ collection, fetchXml, signal })
+
+export const executeFetchPage = (collection: string, fetchXml: string, signal?: AbortSignal) =>
+  api().fetch({
+    collection,
+    fetchXml,
+    signal,
+    includeAnnotations: 'Microsoft.Dynamics.CRM.fetchxmlpagingcookie,Microsoft.Dynamics.CRM.morerecords'
+  })
 
 export const retrieveEntitites = (select?: string[], filter?: string) => api().retrieveEntities({ select, filter })
 
