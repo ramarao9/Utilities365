@@ -10,7 +10,7 @@ import { isWebResource } from '@/lib/platform'
 const nav = [
   { to: '/home', label: 'Home', Icon: Home },
   { to: '/cli', label: 'CLI', Icon: Terminal },
-  { to: '/fetch', label: 'FetchXML', Icon: FileCode },
+  { to: '/fetch', label: 'Query Studio', Icon: FileCode },
   { to: '/guid-search', label: 'GUID Search', Icon: Search }
 ]
 

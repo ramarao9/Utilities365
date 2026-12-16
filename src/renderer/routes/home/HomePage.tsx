@@ -45,7 +45,7 @@ export function HomePage() {
           title="GUID Search"
           text="Find which table a record id belongs to across your environment."
         />
-        <Tile to="/fetch" Icon={FileCode} title="FetchXML" text="Preview queries, count rows and export results." />
+        <Tile to="/fetch" Icon={FileCode} title="Query Studio" text="Build, preview and export FetchXML queries." />
       </section>
 
       <section className="grid gap-6 sm:grid-cols-2">

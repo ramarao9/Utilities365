@@ -46,12 +46,12 @@ function getTarget(entity: Element, key: string) {
   return targets[0]
 }
 
-function logicalName(value: string) {
+export function logicalName(value: string) {
   if (!/^[a-z][a-z0-9_]*$/i.test(value)) throw new Error('Select a valid logical name from metadata.')
   return value
 }
 
-function serialize(doc: Document, original: string): string {
+export function serialize(doc: Document, original: string): string {
   const declaration = original.match(/^\s*(<\?xml\s[\s\S]*?\?>)/)?.[1]
   return (declaration ? `${declaration}\n` : '') + new XMLSerializer().serializeToString(doc)
 }
@@ -111,4 +111,11 @@ export function addRelationship(xml: string, relationship: Relationship) {
   link.setAttribute('link-type', 'inner')
   entity.appendChild(link)
   return serialize(doc, xml)
+}
+
+/** A minimal query for a table, selecting its primary ID and (when present) primary name column. */
+export function starterFetch(table: string, primaryId?: string | null, primaryName?: string | null) {
+  const columns = [...new Set([primaryId, primaryName].filter((value): value is string => !!value))]
+  const attributes = columns.map((name) => `    <attribute name="${logicalName(name)}" />\n`).join('')
+  return `<fetch>\n  <entity name="${logicalName(table)}">\n${attributes}  </entity>\n</fetch>`
 }

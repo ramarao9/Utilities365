@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from 'react'
 import { JSONTree } from 'react-json-tree'
-import { Copy, Link2, Table2 } from 'lucide-react'
+import { Copy, ExternalLink, Link2, Table2 } from 'lucide-react'
 import { getOdataUrl, getRecordUrl } from '@/domain/helpers/crmutil'
 import { CliResponseType, type CliResponse } from '@/domain/interfaces/CliResponse'
 import type { EntityReference } from '@/domain/interfaces/EntityReference'
@@ -43,6 +43,8 @@ function useCopyFeedback() {
   return { copy, message }
 }
 
+type RecordLink = (key: string, row: Record<string, unknown>) => string | undefined
+
 interface TableSelection {
   selected: Set<number>
   selectable: (row: Record<string, unknown>) => boolean
@@ -52,14 +54,20 @@ interface TableSelection {
 
 export const TerminalOutput = memo(function TerminalOutput({
   output,
-  selection
+  selection,
+  columnLabel,
+  recordLink
 }: {
   output: CliResponse
   selection?: TableSelection
+  /** Header text for a result key; the key itself is shown as a tooltip when they differ. */
+  columnLabel?: (key: string) => string
+  /** URL that opens the row's record when this cell is clicked, or undefined for plain text. */
+  recordLink?: RecordLink
 }) {
   switch (output.type) {
     case CliResponseType.Table:
-      return <TableOutput output={output} selection={selection} />
+      return <TableOutput output={output} selection={selection} columnLabel={columnLabel} recordLink={recordLink} />
     case CliResponseType.JSON:
       return (
         <div className="py-1 text-xs [&_ul]:!bg-transparent">
@@ -96,7 +104,17 @@ function Line({ children, className }: { children: React.ReactNode; className?: 
   )
 }
 
-function TableOutput({ output, selection }: { output: CliResponse; selection?: TableSelection }) {
+function TableOutput({
+  output,
+  selection,
+  columnLabel,
+  recordLink
+}: {
+  output: CliResponse
+  selection?: TableSelection
+  columnLabel?: (key: string) => string
+  recordLink?: RecordLink
+}) {
   const data = (output.response?.data ?? []) as Record<string, unknown>[]
   const idKey = output.response?.uniqueidattribute as string | undefined
   const columns = useMemo(() => [...new Set(data.flatMap((row) => Object.keys(row)))], [data])
@@ -124,11 +142,19 @@ function TableOutput({ output, selection }: { output: CliResponse; selection?: T
                   />
                 </th>
               )}
-              {columns.map((c) => (
-                <th key={c} className="px-3 py-2 font-semibold whitespace-nowrap">
-                  {c}
-                </th>
-              ))}
+              {columns.map((c) => {
+                const label = columnLabel?.(c) ?? c
+                return (
+                  <th
+                    key={c}
+                    scope="col"
+                    title={label === c ? undefined : c}
+                    className="px-3 py-2 font-semibold whitespace-nowrap"
+                  >
+                    {label}
+                  </th>
+                )
+              })}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800">
@@ -147,9 +173,29 @@ function TableOutput({ output, selection }: { output: CliResponse; selection?: T
                 )}
                 {columns.map((c) => {
                   const value = row[c]
+                  const text = value == null ? '' : String(value)
+                  const url = text ? recordLink?.(c, row) : undefined
                   return (
                     <td key={c} className="px-3 py-1.5 whitespace-nowrap text-slate-200">
-                      {value == null ? '' : String(value)}
+                      {url ? (
+                        <a
+                          href={url}
+                          title="Open record in Dataverse"
+                          onClick={(event) => {
+                            event.preventDefault()
+                            void window.u365.shell.openExternal(url)
+                          }}
+                          className="group inline-flex items-center gap-1 text-sky-300 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-sky-400"
+                        >
+                          {text}
+                          <ExternalLink
+                            aria-hidden
+                            className="size-3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                          />
+                        </a>
+                      ) : (
+                        text
+                      )}
                       {typeof value === 'string' && GUID.test(value) && (
                         <button
                           type="button"

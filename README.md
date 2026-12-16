@@ -140,11 +140,11 @@ For a complete list of commands refer to the Wiki.
 
 The CLI displays at most 100 array entries per response, including nested JSON; the same limit applies to output variables. A truncation notice appears when additional entries were omitted. Table output shows the number displayed, not a complete result count.
 
-### FetchXML
+### Query Studio
 
-The **FetchXML** tool is available in all three flavors. Paste a query and run a preview, switch between table and JSON, or explicitly count or export all matching rows. The **Query builder** groups target, column, filter and related-table controls and uses Dataverse metadata to add to the editable XML; it does not visually round-trip every FetchXML feature. Changing the base table automatically reloads metadata and resets builder selections without changing the XML. Permissions to read metadata and queried data are required.
+The **Query Studio** tool (FetchXML) is available in all three flavors. Paste a query and run a preview, switch between table and JSON, or explicitly count or export all matching rows. The **Query builder** panel has a searchable **Table** picker that lists every table in the environment. Picking a new table starts a fresh query for it, and asks for confirmation first if the current FetchXML has been edited. **Apply to** chooses the base table or a linked table, and the **Columns**, **Filters** and **Related tables** tabs use Dataverse metadata to add to the editable XML; the builder does not visually round-trip every FetchXML feature. Editing the XML to a different base table reloads metadata and resets builder selections without changing the XML. Permissions to read metadata and queried data are required.
 
-![FetchXML editor with command toolbar and grouped query builder, shown disconnected without organization data](resources/fetch-tool.png)
+![Query Studio with command toolbar, FetchXML editor and query builder, shown disconnected without organization data](resources/fetch-tool.png)
 
 The toolbar formats XML before preview, count and export; **Format** also works independently. Formatting preserves attributes and text values, and supports declarations, comments and namespaces. It rejects document types, CDATA and `xml:space` rather than changing whitespace-sensitive content. The query builder appears beside the editor on wide screens and below it on narrow screens.
 

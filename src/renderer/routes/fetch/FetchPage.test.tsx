@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FetchPage } from './FetchPage'
 
@@ -12,7 +12,8 @@ const mocks = vi.hoisted(() => ({
   retrieveEntitites: vi.fn(),
   retrieveEntity: vi.fn(),
   resolveStateTransitions: vi.fn(),
-  executeStateTransition: vi.fn()
+  executeStateTransition: vi.fn(),
+  fetchAttributeLabels: vi.fn()
 }))
 vi.mock('@/lib/fetchPreview', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/fetchPreview')>()
@@ -29,6 +30,10 @@ vi.mock('@/lib/dataverse', () => ({
   retrieveEntity: mocks.retrieveEntity,
   executeFetchXml: vi.fn()
 }))
+vi.mock('./friendlyNames', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./friendlyNames')>()
+  return { ...actual, fetchAttributeLabels: mocks.fetchAttributeLabels }
+})
 vi.mock('./stateTransitions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./stateTransitions')>()
   return {
@@ -39,6 +44,8 @@ vi.mock('./stateTransitions', async (importOriginal) => {
 })
 
 beforeEach(() => {
+  localStorage.clear()
+  mocks.fetchAttributeLabels.mockResolvedValue({ labels: {}, unavailable: false })
   mocks.resolveStateTransitions.mockResolvedValue({ supported: false, reason: 'Unsupported state model.' })
   mocks.retrieveAttributes.mockResolvedValue({ value: [] })
   mocks.retrieveEntitites.mockResolvedValue({ value: [] })
@@ -50,7 +57,13 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('FetchXML tool', () => {
+const builder = () => within(screen.getByRole('complementary', { name: 'Query builder' }))
+const openTab = (name: string) => fireEvent.click(builder().getByRole('tab', { name }))
+const openMain = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
+const xmlInput = () => screen.getByRole('textbox', { name: 'FetchXML' })
+const xmlValue = () => (xmlInput() as HTMLTextAreaElement).value
+
+describe('Query Studio', () => {
   it('previews rows and switches to JSON without calling a full export', async () => {
     mocks.fetchPreview.mockResolvedValue({ data: [{ name: 'Example' }], uniqueidattribute: 'accountid' })
     render(<FetchPage />)
@@ -79,9 +92,9 @@ describe('FetchXML tool', () => {
     render(<FetchPage />)
     await waitFor(() => expect((screen.getByRole('button', { name: 'Add column' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: 'Add column' }))
-    expect((screen.getByLabelText('FetchXML') as HTMLTextAreaElement).value).toContain('name="accountnumber"')
-    expect((screen.getByLabelText('FetchXML') as HTMLTextAreaElement).value).toContain('name="name"')
-    expect((screen.getByLabelText('FetchXML') as HTMLTextAreaElement).value).toContain('\n')
+    expect((xmlInput() as HTMLTextAreaElement).value).toContain('name="accountnumber"')
+    expect((xmlInput() as HTMLTextAreaElement).value).toContain('name="name"')
+    expect((xmlInput() as HTMLTextAreaElement).value).toContain('\n')
   })
 
   it('formats before execution and supports preview-only selection across JSON and table views', async () => {
@@ -90,29 +103,39 @@ describe('FetchXML tool', () => {
     rows.push({ accountid: '', name: 'No ID' })
     mocks.fetchPreview.mockResolvedValue({ data: rows, uniqueidattribute: 'accountid' })
     render(<FetchPage />)
-    fireEvent.change(screen.getByLabelText('FetchXML'), { target: { value: '<fetch><entity name="account"/></fetch>' } })
+    fireEvent.change(xmlInput(), { target: { value: '<fetch><entity name="account"/></fetch>' } })
     fireEvent.click(screen.getByRole('button', { name: 'Run preview' }))
     await screen.findByText(/Preview: 101 rows/)
     expect(mocks.fetchPreview.mock.calls[0][0]).toBe('<fetch>\n  <entity name="account"/>\n</fetch>\n')
     expect((screen.getByRole('checkbox', { name: 'Select preview row 101' }) as HTMLInputElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all eligible preview rows' }))
-    expect(screen.getByText('100 rows selected (1 unique records)')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Activate 1 selected record' })).toBeTruthy()
+    expect(screen.queryByText(/rows selected/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'JSON' }))
     fireEvent.click(screen.getByRole('button', { name: 'Table' }))
     expect((screen.getByRole('checkbox', { name: 'Select preview row 1' }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all eligible preview rows' }))
-    expect(screen.getByText('0 rows selected (0 unique records)')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Activate 0 selected records' })).toBeTruthy()
   })
 
   it('shows a persistent responsive guided rail and formats without running', () => {
     render(<FetchPage />)
     expect(screen.getByRole('toolbar', { name: 'Fetch commands' }).className).toContain('sticky')
-    expect(screen.getByRole('complementary', { name: 'Query builder' }).parentElement?.className).toContain('lg:grid-cols')
-    for (const section of ['Target', 'Columns', 'Filters', 'Related tables'])
-      expect(screen.getByRole('heading', { name: section })).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('FetchXML'), { target: { value: '<fetch><entity name="account"/></fetch>' } })
+    expect(screen.getByRole('complementary', { name: 'Query builder' }).parentElement?.parentElement?.className).toContain(
+      'lg:grid-cols'
+    )
+    expect(screen.getByRole('heading', { level: 1, name: 'Query Studio' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: 'Query builder' })).toBeTruthy()
+    expect(screen.getByLabelText('Table')).toBeTruthy()
+    expect(screen.getByLabelText('Apply to')).toBeTruthy()
+    expect(
+      builder()
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent)
+    ).toEqual(['Columns', 'Filters', 'Related tables'])
+    fireEvent.change(xmlInput(), { target: { value: '<fetch><entity name="account"/></fetch>' } })
     fireEvent.click(screen.getByRole('button', { name: 'Format' }))
-    expect((screen.getByLabelText('FetchXML') as HTMLTextAreaElement).value).toContain('\n  <entity')
+    expect((xmlInput() as HTMLTextAreaElement).value).toContain('\n  <entity')
     expect(mocks.fetchPreview).not.toHaveBeenCalled()
   })
 
@@ -136,18 +159,21 @@ describe('FetchXML tool', () => {
     )
     render(<FetchPage />)
     await waitFor(() => expect((screen.getByLabelText('Column') as HTMLSelectElement).value).toBe('accountnumber'))
+    openTab('Filters')
     fireEvent.change(screen.getByLabelText('Filter operator'), { target: { value: 'like' } })
     fireEvent.change(screen.getByLabelText('Filter value'), { target: { value: 'old filter' } })
     const updated = '<fetch><entity name="contact"><attribute name="fullname"/></entity></fetch>'
-    fireEvent.change(screen.getByLabelText('FetchXML'), { target: { value: updated } })
-    expect((screen.getByLabelText('FetchXML') as HTMLTextAreaElement).value).toBe(updated)
+    fireEvent.change(xmlInput(), { target: { value: updated } })
+    expect((xmlInput() as HTMLTextAreaElement).value).toBe(updated)
     expect((screen.getByLabelText('Filter value') as HTMLInputElement).value).toBe('')
     expect((screen.getByLabelText('Filter operator') as HTMLSelectElement).value).toBe('eq')
-    expect((screen.getByRole('button', { name: 'Add column' }) as HTMLButtonElement).disabled).toBe(true)
-    await waitFor(() => expect((screen.getByLabelText('Column') as HTMLSelectElement).value).toBe('fullname'))
-    expect((screen.getByLabelText('Filter column') as HTMLSelectElement).value).toBe('fullname')
+    expect((screen.getByRole('button', { name: 'Add filter' }) as HTMLButtonElement).disabled).toBe(true)
+    await waitFor(() => expect((screen.getByLabelText('Filter column') as HTMLSelectElement).value).toBe('fullname'))
+    openTab('Columns')
+    expect((screen.getByLabelText('Column') as HTMLSelectElement).value).toBe('fullname')
+    openTab('Related tables')
     expect((screen.getByLabelText('Base table relationship') as HTMLSelectElement).value).toBe('contact_rel')
-    expect((screen.getByLabelText('FetchXML') as HTMLTextAreaElement).value).toBe(updated)
+    expect((xmlInput() as HTMLTextAreaElement).value).toBe(updated)
   })
 
   it('ignores a stale metadata response after the base table changes', async () => {
@@ -163,7 +189,7 @@ describe('FetchXML tool', () => {
     await waitFor(() =>
       expect(mocks.retrieveAttributes).toHaveBeenCalledWith("LogicalName='account'", undefined, expect.any(Array))
     )
-    fireEvent.change(screen.getByLabelText('FetchXML'), { target: { value: '<fetch><entity name="contact"/></fetch>' } })
+    fireEvent.change(xmlInput(), { target: { value: '<fetch><entity name="contact"/></fetch>' } })
     await waitFor(() => expect((screen.getByLabelText('Column') as HTMLSelectElement).value).toBe('fullname'))
     finishAccount({ value: [{ LogicalName: 'stale_column' }] })
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -171,10 +197,14 @@ describe('FetchXML tool', () => {
   })
 
   it('surfaces synchronous metadata failures and permits a retry', async () => {
-    mocks.retrieveAttributes.mockImplementationOnce(() => { throw new Error('Not connected to an environment.') })
+    mocks.retrieveAttributes.mockImplementationOnce(() => {
+      throw new Error('Not connected to an environment.')
+    })
     render(<FetchPage />)
     expect((await screen.findByRole('alert')).textContent).toContain('Not connected to an environment.')
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Reload metadata' }) as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Reload metadata' }) as HTMLButtonElement).disabled).toBe(false)
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Reload metadata' }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
@@ -194,11 +224,12 @@ describe('FetchXML tool', () => {
       value: [{ LogicalName: 'accountkpitem', DisplayName: { UserLocalizedLabel: { Label: 'Account KPI Item' } } }]
     })
     render(<FetchPage />)
-    fireEvent.change(screen.getByLabelText('FetchXML'), {
+    fireEvent.change(xmlInput(), {
       target: { value: '<fetch><entity name="account"><link-entity name="accountkpitem" alias="related1"/></entity></fetch>' }
     })
     await screen.findByRole('option', { name: 'Account (account)' })
     expect(await screen.findByRole('option', { name: 'Account KPI Item (accountkpitem) — related1' })).toBeTruthy()
+    openTab('Related tables')
     expect(await screen.findByRole('option', { name: 'Account KPI Item (accountkpitem) — account_kpi' })).toBeTruthy()
   })
 
@@ -208,11 +239,11 @@ describe('FetchXML tool', () => {
     render(<FetchPage />)
     const raw = '<fetch><entity name="account"/></fetch>'
     const formatted = '<fetch>\n  <entity name="account"/>\n</fetch>\n'
-    fireEvent.change(screen.getByLabelText('FetchXML'), { target: { value: raw } })
+    fireEvent.change(xmlInput(), { target: { value: raw } })
     fireEvent.click(screen.getByRole('button', { name: 'Count all' }))
     await screen.findByText(/Complete result-row count: 0/)
     expect(mocks.countFetchRows).toHaveBeenCalledWith(formatted, expect.any(Object))
-    fireEvent.change(screen.getByLabelText('FetchXML'), { target: { value: raw } })
+    fireEvent.change(xmlInput(), { target: { value: raw } })
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
     await waitFor(() => expect(mocks.exportFetchRows).toHaveBeenCalledWith(formatted, expect.any(Object)))
   })
@@ -245,22 +276,21 @@ describe('FetchXML tool', () => {
     })
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     render(<FetchPage />)
-    fireEvent.change(screen.getByLabelText('FetchXML'), {
+    fireEvent.change(xmlInput(), {
       target: { value: '<fetch><entity name="account"><attribute name="accountid"/></entity></fetch>' }
     })
     fireEvent.click(screen.getByRole('button', { name: 'Run preview' }))
     await screen.findByText(/Preview: 3 rows/)
     await waitFor(() => expect((screen.getByRole('button', { name: 'Run preview' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all eligible preview rows' }))
-    expect(screen.getByText('3 rows selected (2 unique records)')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Deactivate selected' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate 2 selected records' }))
     expect(confirm).toHaveBeenLastCalledWith('Deactivate 2 selected account record(s)?')
     expect(mocks.executeStateTransition).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Deactivate selected' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate 2 selected records' }))
     await screen.findByText(`Failed: ${second} — 403 Forbidden`)
     expect(mocks.executeStateTransition).toHaveBeenCalledWith(capability, 'deactivate', [id, second], expect.any(Object))
     expect(screen.getByText(/1 succeeded, 1 failed, 0 not attempted/)).toBeTruthy()
-    expect((screen.getByRole('button', { name: 'Deactivate selected' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Deactivate 0 selected records' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('disables state actions when the base ID is not projected', async () => {
@@ -278,7 +308,235 @@ describe('FetchXML tool', () => {
     await screen.findByText(/Preview: 1 rows/)
     await waitFor(() => expect((screen.getByRole('button', { name: 'Run preview' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all eligible preview rows' }))
-    expect((screen.getByRole('button', { name: 'Activate selected' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText(/Include the unaliased base primary ID/)).toBeTruthy()
+    const activate = screen.getByRole('button', { name: 'Activate 1 selected record' }) as HTMLButtonElement
+    expect(activate.disabled).toBe(true)
+    expect(activate.parentElement?.title).toMatch(/Include the unaliased base primary ID/)
+  })
+
+  it('links primary names to the Dataverse record without an app ID', async () => {
+    const id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+    const openExternal = vi.fn().mockResolvedValue(undefined)
+    window.u365 = { shell: { openExternal } } as unknown as typeof window.u365
+    vi.spyOn(await import('@/domain/helpers/crmutil'), 'getRecordUrl').mockImplementation(
+      (name, recordId) => `https://org.example/main.aspx?etn=${name}&id=${recordId}&pagetype=entityrecord`
+    )
+    mocks.fetchPreview.mockResolvedValue({
+      data: [{ accountid: id, name: 'Dunder Mifflin', description: 'plain' }],
+      uniqueidattribute: 'accountid',
+      primarynameattribute: 'name',
+      logicalName: 'account'
+    })
+    render(<FetchPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run preview' }))
+    const link = await screen.findByRole('link', { name: 'Dunder Mifflin' })
+    expect(screen.queryByRole('link', { name: 'plain' })).toBeNull()
+    fireEvent.click(link)
+    expect(openExternal).toHaveBeenCalledWith(`https://org.example/main.aspx?etn=account&id=${id}&pagetype=entityrecord`)
+  })
+
+  it('names the removed element in a dismissible toast', () => {
+    render(<FetchPage />)
+    const tree = within(screen.getByRole('tree', { name: 'FetchXML structure' }))
+    fireEvent.click(tree.getByRole('button', { name: 'Remove attribute name' }))
+    expect(screen.getByText('Removed column "name".')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }))
+    expect(screen.queryByText('Removed column "name".')).toBeNull()
+  })
+  describe('table picker', () => {
+    const tables = {
+      value: [
+        {
+          LogicalName: 'account',
+          DisplayName: { UserLocalizedLabel: { Label: 'Account' } },
+          PrimaryIdAttribute: 'accountid',
+          PrimaryNameAttribute: 'name'
+        },
+        {
+          LogicalName: 'contact',
+          DisplayName: { UserLocalizedLabel: { Label: 'Contact' } },
+          PrimaryIdAttribute: 'contactid',
+          PrimaryNameAttribute: 'fullname'
+        }
+      ]
+    }
+    const tableInput = () => screen.getByLabelText('Table') as HTMLInputElement
+
+    it('loads every table and switches without asking while the query is still the starter', async () => {
+      mocks.retrieveEntitites.mockResolvedValue(tables)
+      const confirm = vi.spyOn(window, 'confirm')
+      render(<FetchPage />)
+      await waitFor(() => expect(tableInput().value).toBe('Account (account)'))
+      expect(mocks.retrieveEntitites).toHaveBeenCalledWith(
+        ['LogicalName', 'DisplayName', 'PrimaryIdAttribute', 'PrimaryNameAttribute'],
+        'IsValidForAdvancedFind eq true'
+      )
+      fireEvent.focus(tableInput())
+      expect(
+        within(screen.getByRole('listbox', { name: 'Tables' }))
+          .getAllByRole('option')
+          .map((option) => option.textContent)
+      ).toEqual(['Account (account)', 'Contact (contact)'])
+      fireEvent.change(tableInput(), { target: { value: 'cont' } })
+      expect(
+        within(screen.getByRole('listbox', { name: 'Tables' }))
+          .getAllByRole('option')
+          .map((option) => option.textContent)
+      ).toEqual(['Contact (contact)'])
+      fireEvent.click(screen.getByRole('option', { name: 'Contact (contact)' }))
+      expect(confirm).not.toHaveBeenCalled()
+      expect(xmlValue()).toBe(
+        '<fetch>\n  <entity name="contact">\n    <attribute name="contactid" />\n    <attribute name="fullname" />\n  </entity>\n</fetch>'
+      )
+      expect(screen.getByText('Started a new query for Contact (contact).')).toBeTruthy()
+    })
+
+    it('asks before clearing an edited query and keeps it when cancelled', async () => {
+      mocks.retrieveEntitites.mockResolvedValue(tables)
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+      render(<FetchPage />)
+      await waitFor(() => expect(tableInput().value).toBe('Account (account)'))
+      const edited = '<fetch><entity name="account"><attribute name="accountnumber"/></entity></fetch>'
+      fireEvent.change(xmlInput(), { target: { value: edited } })
+      fireEvent.focus(tableInput())
+      fireEvent.click(screen.getByRole('option', { name: 'Contact (contact)' }))
+      expect(confirm).toHaveBeenLastCalledWith('Switch to Contact (contact)? This clears the current FetchXML query.')
+      expect(xmlValue()).toBe(edited)
+      expect(tableInput().value).toBe('Account (account)')
+      fireEvent.change(tableInput(), { target: { value: 'contact' } })
+      fireEvent.keyDown(tableInput(), { key: 'Enter' })
+      expect(confirm).toHaveBeenCalledTimes(2)
+      expect(xmlValue()).toContain('<entity name="contact">')
+      await waitFor(() => expect(tableInput().value).toBe('Contact (contact)'))
+    })
+
+    it('reports when the table list cannot be loaded', async () => {
+      mocks.retrieveEntitites.mockRejectedValue(new Error('Forbidden'))
+      render(<FetchPage />)
+      expect(await screen.findByText('Table list unavailable; edit the XML to change tables.')).toBeTruthy()
+      expect(tableInput().disabled).toBe(true)
+    })
+  })
+
+  it('moves between builder tabs with the keyboard', () => {
+    render(<FetchPage />)
+    const columns = screen.getByRole('tab', { name: 'Columns' })
+    expect(columns.getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(columns, { key: 'ArrowRight' })
+    expect(screen.getByRole('tab', { name: 'Filters' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByLabelText('Filter operator')).toBeTruthy()
+    expect(screen.queryByLabelText('Column')).toBeNull()
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Filters' }), { key: 'ArrowLeft' })
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Columns' }), { key: 'ArrowLeft' })
+    expect(screen.getByRole('tab', { name: 'Related tables' }).getAttribute('aria-selected')).toBe('true')
+    expect(builder().getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(
+      screen.getByRole('tab', { name: 'Related tables' }).id
+    )
+  })
+
+  describe('results tab, tree, names and paging', () => {
+    const page = (data: Record<string, unknown>[], extra: Record<string, unknown> = {}) => ({
+      data,
+      uniqueidattribute: 'accountid',
+      page: 1,
+      pageSize: 5000,
+      pageable: true,
+      moreRecords: false,
+      ...extra
+    })
+    const tree = () => within(screen.getByRole('tree', { name: 'FetchXML structure' }))
+
+    it('shows results in their own tab with a clear Table/JSON state', async () => {
+      mocks.fetchPreview.mockResolvedValue(page([{ name: 'Example' }]))
+      render(<FetchPage />)
+      expect(screen.getByRole('tab', { name: 'FetchXML' }).getAttribute('aria-selected')).toBe('true')
+      openMain('Results')
+      expect(screen.getByText('Run a preview to see results.')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Run preview' }))
+      await screen.findByText('Example')
+      expect(screen.getByRole('tab', { name: 'Results' }).getAttribute('aria-selected')).toBe('true')
+      expect(screen.queryByRole('textbox', { name: 'FetchXML' })).toBeNull()
+      expect(screen.getByRole('tree', { name: 'FetchXML structure' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Table' }).getAttribute('aria-pressed')).toBe('true')
+      fireEvent.click(screen.getByRole('button', { name: 'JSON' }))
+      expect(screen.getByRole('button', { name: 'JSON' }).getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getByRole('button', { name: 'Table' }).getAttribute('aria-pressed')).toBe('false')
+      openMain('FetchXML')
+      fireEvent.change(xmlInput(), {
+        target: { value: '<fetch><entity name="account"><attribute name="accountid"/></entity></fetch>' }
+      })
+      openMain('Results')
+      expect(screen.getByText(/The query has changed since these results were loaded/)).toBeTruthy()
+    })
+
+    it('keeps the tree and XML in sync in both directions', async () => {
+      render(<FetchPage />)
+      fireEvent.change(xmlInput(), {
+        target: {
+          value:
+            '<fetch><entity name="account"><attribute name="name"/><filter><condition attribute="name" operator="eq" value="A"/></filter>' +
+            '<link-entity name="contact" from="parentcustomerid" to="accountid" alias="related1"><attribute name="fullname"/></link-entity></entity></fetch>'
+        }
+      })
+      expect(tree().getByRole('treeitem', { name: 'condition name equals "A"' })).toBeTruthy()
+      fireEvent.click(tree().getByRole('treeitem', { name: 'condition name equals "A"' }))
+      const editor = within(screen.getByRole('form', { name: 'Edit condition' }))
+      fireEvent.change(editor.getByLabelText('operator'), { target: { value: 'like' } })
+      fireEvent.change(editor.getByLabelText('value'), { target: { value: '%B%' } })
+      fireEvent.click(editor.getByRole('button', { name: 'Apply changes' }))
+      expect(xmlValue()).toContain('operator="like" value="%B%"')
+      expect(tree().getByRole('treeitem', { name: 'condition name like "%B%"' })).toBeTruthy()
+      fireEvent.keyDown(tree().getByRole('treeitem', { name: 'condition name like "%B%"' }), { key: 'Delete' })
+      expect(xmlValue()).not.toContain('<filter')
+      fireEvent.click(tree().getByRole('treeitem', { name: 'link-entity contact (related1) · inner' }))
+      expect((screen.getByLabelText('Apply to') as HTMLSelectElement).value).toBe('related1')
+      vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+      fireEvent.click(tree().getByRole('button', { name: 'Remove link-entity contact (related1) · inner' }))
+      expect(xmlValue()).not.toContain('link-entity')
+      expect((screen.getByLabelText('Apply to') as HTMLSelectElement).value).toBe('')
+      expect(tree().queryByRole('button', { name: /Remove entity/ })).toBeNull()
+      fireEvent.change(xmlInput(), { target: { value: '<fetch><entity name="account">' } })
+      expect(screen.getByText('Fix the XML to see the structure.')).toBeTruthy()
+    })
+
+    it('switches between friendly and logical names', async () => {
+      mocks.fetchAttributeLabels.mockResolvedValue({ labels: { account: { name: 'Account Name' } }, unavailable: false })
+      mocks.retrieveAttributes.mockResolvedValue({
+        value: [{ LogicalName: 'name', IsValidForRead: true, DisplayName: { UserLocalizedLabel: { Label: 'Account Name' } } }]
+      })
+      mocks.fetchPreview.mockResolvedValue(page([{ name: 'Example' }]))
+      render(<FetchPage />)
+      expect(await screen.findByRole('option', { name: 'Account Name (name)' })).toBeTruthy()
+      await waitFor(() => expect(tree().getByRole('treeitem', { name: 'attribute Account Name' })).toBeTruthy())
+      fireEvent.click(screen.getByRole('button', { name: 'Run preview' }))
+      expect(await screen.findByRole('columnheader', { name: 'Account Name' })).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Logical' }))
+      expect(screen.getByRole('columnheader', { name: 'name' })).toBeTruthy()
+      expect(tree().getByRole('treeitem', { name: 'attribute name' })).toBeTruthy()
+      expect(screen.getByRole('option', { name: 'name' })).toBeTruthy()
+      expect(localStorage.getItem('u365.queryStudio.nameMode')).toBe('logical')
+    })
+
+    it('pages through results with the paging cookie and caches visited pages', async () => {
+      mocks.fetchPreview
+        .mockResolvedValueOnce(page([{ name: 'First' }], { moreRecords: true, nextCookie: '<cookie page="1"/>' }))
+        .mockResolvedValueOnce(page([{ name: 'Second' }], { page: 2 }))
+      render(<FetchPage />)
+      fireEvent.click(screen.getByRole('button', { name: 'Run preview' }))
+      await screen.findByText('First')
+      const pager = () => within(screen.getByRole('navigation', { name: 'Result pages' }))
+      expect((pager().getByRole('button', { name: '‹ Previous' }) as HTMLButtonElement).disabled).toBe(true)
+      await waitFor(() => expect((pager().getByRole('button', { name: 'Next ›' }) as HTMLButtonElement).disabled).toBe(false))
+      fireEvent.click(pager().getByRole('button', { name: 'Next ›' }))
+      await screen.findByText('Second')
+      expect(mocks.fetchPreview).toHaveBeenLastCalledWith(mocks.fetchPreview.mock.calls[0][0], expect.any(AbortSignal), {
+        page: 2,
+        cookie: '<cookie page="1"/>'
+      })
+      expect(pager().getByText('Page 2 · Rows 5,001–5,001')).toBeTruthy()
+      expect((pager().getByRole('button', { name: 'Next ›' }) as HTMLButtonElement).disabled).toBe(true)
+      fireEvent.click(pager().getByRole('button', { name: '‹ Previous' }))
+      expect(screen.getByText('First')).toBeTruthy()
+      expect(mocks.fetchPreview).toHaveBeenCalledTimes(2)
+    })
   })
 })

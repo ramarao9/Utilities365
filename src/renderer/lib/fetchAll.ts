@@ -1,5 +1,5 @@
 import { executeFetchPage, retrieveEntity } from '@/lib/dataverse'
-import { fetchEntityName } from '@/lib/fetchPreview'
+import { decodeCookie, fetchEntityName } from '@/lib/fetchPreview'
 
 type Row = Record<string, unknown>
 type Metadata = { EntitySetName?: string; PrimaryIdAttribute?: string }
@@ -23,18 +23,6 @@ async function metadataFor(name: string): Promise<Required<Metadata>> {
   const metadata = (await retrieveEntity(`LogicalName='${name}'`, ['EntitySetName', 'PrimaryIdAttribute'])) as Metadata
   if (!metadata.EntitySetName || !metadata.PrimaryIdAttribute) throw new Error(`Metadata is unavailable for ${name}.`)
   return { EntitySetName: metadata.EntitySetName, PrimaryIdAttribute: metadata.PrimaryIdAttribute }
-}
-
-function decodeCookie(value: unknown): string {
-  if (typeof value !== 'string') throw new Error('Dataverse returned an invalid paging cookie.')
-  const doc = new DOMParser().parseFromString(value, 'application/xml')
-  const encoded = doc.documentElement.getAttribute('pagingcookie')
-  if (doc.querySelector('parsererror') || !encoded) throw new Error('Dataverse returned an invalid paging cookie.')
-  try {
-    return decodeURIComponent(decodeURIComponent(encoded))
-  } catch {
-    throw new Error('Dataverse returned an invalid encoded paging cookie.')
-  }
 }
 
 function unsupportedQuery(root: Element) {

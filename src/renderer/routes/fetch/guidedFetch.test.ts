@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { addColumn, addCondition, addRelationship, fetchTargets } from './guidedFetch'
+import { addColumn, addCondition, addRelationship, fetchTargets, starterFetch } from './guidedFetch'
 
 const source =
   '<fetch><entity name="account"><attribute name="name"/><filter type="or"><condition attribute="name" operator="eq" value="x"/></filter><link-entity name="contact" alias="c"><attribute name="fullname"/></link-entity></entity></fetch>'
@@ -47,5 +47,14 @@ describe('guided FetchXML additions', () => {
     expect(updated).toMatch(/^<\?xml version="1.0"\?>/)
     expect(updated).toContain('<!--kept-->')
     expect(() => addColumn('<fetch><entity name="account"/></fetch>', '', 'name')).toThrow('already selects all columns')
+  })
+  it('builds a starter query with primary columns and rejects invalid names', () => {
+    expect(starterFetch('contact', 'contactid', 'fullname')).toBe(
+      '<fetch>\n  <entity name="contact">\n    <attribute name="contactid" />\n    <attribute name="fullname" />\n  </entity>\n</fetch>'
+    )
+    expect(starterFetch('activitypointer', 'activityid', null)).toContain('<attribute name="activityid" />\n  </entity>')
+    expect(fetchTargets(starterFetch('contact', 'contactid'))).toEqual([{ key: '', name: 'contact' }])
+    expect(() => starterFetch('bad"name', 'id')).toThrow()
+    expect(() => starterFetch('contact', 'x" /><all-attributes')).toThrow()
   })
 })
