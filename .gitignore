@@ -15,3 +15,6 @@ coverage/
 !.env.example
 *.log
 *.tgz
+
+# Playwright MCP screenshots and snapshots
+.playwright-mcp/

@@ -3,7 +3,8 @@ import { ChevronDown, ChevronRight, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Field, Select, TextInput } from '@/components/ui/Field'
 import { cn } from '@/lib/cn'
-import { conditionOperators, editableFields, isRemovable, samePath, type FetchNode } from './fetchTreeModel'
+import { editableFields, isRemovable, samePath, type FetchNode } from './fetchTreeModel'
+import { operatorKind, operatorLabel } from './operators'
 
 type Labels = {
   /** Table name for display (respects the friendly/logical toggle). */
@@ -27,7 +28,6 @@ interface FetchTreeProps {
 type Row = { node: FetchNode; depth: number; table: string; parent: number[] | null }
 
 const keyOf = (path: number[]) => path.join('.')
-const operatorLabel = (value: string | undefined) => conditionOperators.find((item) => item.value === value)?.label ?? value ?? ''
 
 function describe(node: FetchNode, table: string, labels: Labels): string {
   const a = node.attributes
@@ -50,7 +50,8 @@ function describe(node: FetchNode, table: string, labels: Labels): string {
       return `Filter (${(a.type || 'and').toUpperCase()})`
     case 'condition': {
       const column = labels.column(a.entityname ? '' : table, a.attribute ?? '')
-      const value = a.value !== undefined ? ` "${a.value}"` : ''
+      const listed = node.children.filter((child) => child.tag === 'value').length
+      const value = a.value !== undefined ? ` "${a.value}"` : listed ? ` (${listed} value${listed === 1 ? '' : 's'})` : ''
       return `${a.entityname ? `${a.entityname}.` : ''}${column} ${operatorLabel(a.operator)}${value}`
     }
     default:
@@ -175,11 +176,7 @@ export function FetchTree({ tree, error, selected, disabled, labels, onSelect, o
 
   return (
     <div className="space-y-3">
-      <div
-        role="tree"
-        aria-label="FetchXML structure"
-        className="max-h-72 overflow-auto rounded-md py-1 ring-1 ring-slate-200 dark:ring-slate-700"
-      >
+      <div role="tree" aria-label="FetchXML structure" className="rounded-md py-1 ring-1 ring-slate-200 dark:ring-slate-700">
         {rows.map((row, index) => {
           const { node, depth, table } = row
           const key = keyOf(node.path)
@@ -279,7 +276,7 @@ function NodeEditor({
       .filter((field) => (node.attributes[field.name] ?? '') !== draft[field.name])
       .map((field) => [field.name, draft[field.name]])
   )
-  const noValue = node.tag === 'condition' && ['null', 'not-null'].includes(draft.operator)
+  const noValue = node.tag === 'condition' && operatorKind(draft.operator) === 'none'
 
   return (
     <form

@@ -1,6 +1,7 @@
 import { fetchEntityName } from '@/lib/fetchPreview'
 import { formatFetchXml } from './formatFetchXml'
 import { logicalName, serialize } from './guidedFetch'
+import { conditionOperators, operatorKind } from './operators'
 
 export type FetchNode = {
   /** Element-child indexes from <fetch>; [] is the root, [0] usually the base entity. */
@@ -12,18 +13,7 @@ export type FetchNode = {
 
 export type EditableField = { name: string; kind: 'logical' | 'text' | 'choice'; choices?: string[] }
 
-export const conditionOperators: { value: string; label: string }[] = [
-  { value: 'eq', label: 'equals' },
-  { value: 'ne', label: 'not equal' },
-  { value: 'like', label: 'like' },
-  { value: 'not-like', label: 'not like' },
-  { value: 'gt', label: 'greater than' },
-  { value: 'ge', label: 'greater or equal' },
-  { value: 'lt', label: 'less than' },
-  { value: 'le', label: 'less or equal' },
-  { value: 'null', label: 'is null' },
-  { value: 'not-null', label: 'is not null' }
-]
+export { conditionOperators }
 
 /** Attributes the tree editor may change, per element. Anything else must be edited in the XML. */
 export const editableFields: Record<string, EditableField[]> = {
@@ -136,7 +126,7 @@ export function updateNodeAttributes(xml: string, path: number[], changes: Recor
     }
     element.setAttribute(name, field.kind === 'text' ? raw : value)
   }
-  if (element.tagName === 'condition' && ['null', 'not-null'].includes(element.getAttribute('operator') ?? '')) {
+  if (element.tagName === 'condition' && operatorKind(element.getAttribute('operator') ?? undefined) === 'none') {
     element.removeAttribute('value')
   }
   return formatFetchXml(serialize(doc, xml))
