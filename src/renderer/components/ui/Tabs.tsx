@@ -13,10 +13,12 @@ interface TabsProps<T extends string> {
   onChange: (id: T) => void
   children: ReactNode
   className?: string
+  /** Classes for the active panel, e.g. to make it fill the remaining height and scroll. */
+  panelClassName?: string
 }
 
 /** Accessible tabs: only the active panel is rendered. Arrow, Home and End keys move between tabs. */
-export function Tabs<T extends string>({ label, tabs, active, onChange, children, className }: TabsProps<T>) {
+export function Tabs<T extends string>({ label, tabs, active, onChange, children, className, panelClassName }: TabsProps<T>) {
   const baseId = useId()
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   const tabId = (id: T) => `${baseId}-tab-${id}`
@@ -71,7 +73,13 @@ export function Tabs<T extends string>({ label, tabs, active, onChange, children
           )
         })}
       </div>
-      <div role="tabpanel" id={panelId(active)} aria-labelledby={tabId(active)} tabIndex={0} className="pt-4 focus:outline-none">
+      <div
+        role="tabpanel"
+        id={panelId(active)}
+        aria-labelledby={tabId(active)}
+        tabIndex={0}
+        className={cn('pt-4 focus:outline-none', panelClassName)}
+      >
         {children}
       </div>
     </div>

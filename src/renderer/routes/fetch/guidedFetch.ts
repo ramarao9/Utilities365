@@ -37,9 +37,38 @@ function parse(xml: string) {
   return { doc, entity }
 }
 
-export function fetchTargets(xml: string): { key: string; name: string }[] {
+/** How many joins deep the builder goes below the base table (base → level 1 → level 2). */
+export const MAX_LINK_DEPTH = 2
+
+export type FetchTarget = {
+  /** '' for the base table, otherwise the link-entity alias. */
+  key: string
+  name: string
+  /** Key of the table this one is joined from; null for the base table. */
+  parentKey: string | null
+  /** 0 for the base table, 1 for a direct join, 2 for a join of a join, … */
+  depth: number
+  /** The link-entity's link-type attribute; undefined for the base table. */
+  linkType?: string
+}
+
+/** Walks up from a link-entity to the table it is joined from. */
+function linkParent(link: Element) {
+  let depth = 1
+  let parent = link.parentElement
+  while (parent && parent.tagName !== 'link-entity' && parent.tagName !== 'entity') parent = parent.parentElement
+  let walker = parent
+  while (walker && walker.tagName === 'link-entity') {
+    depth++
+    walker = walker.parentElement
+    while (walker && walker.tagName !== 'link-entity' && walker.tagName !== 'entity') walker = walker.parentElement
+  }
+  return { parentKey: parent?.tagName === 'link-entity' ? (parent.getAttribute('alias') ?? '') : '', depth }
+}
+
+export function fetchTargets(xml: string): FetchTarget[] {
   const { entity } = parse(xml)
-  const targets = [{ key: '', name: entity.getAttribute('name')! }]
+  const targets: FetchTarget[] = [{ key: '', name: entity.getAttribute('name')!, parentKey: null, depth: 0 }]
   const aliases = new Set<string>()
   for (const link of Array.from(entity.querySelectorAll('link-entity'))) {
     const alias = link.getAttribute('alias')
@@ -48,7 +77,12 @@ export function fetchTargets(xml: string): { key: string; name: string }[] {
       throw new Error('Give every link-entity a unique alias before using guided edits.')
     }
     aliases.add(alias.toLowerCase())
-    targets.push({ key: alias, name: logicalName(name) })
+    targets.push({
+      key: alias,
+      name: logicalName(name),
+      ...linkParent(link),
+      linkType: link.getAttribute('link-type') ?? undefined
+    })
   }
   return targets
 }
@@ -266,6 +300,9 @@ export type RelationshipOptions = {
 export function addRelationship(xml: string, relationship: Relationship, options: RelationshipOptions = {}) {
   const { doc, entity } = parse(xml)
   const parent = getTarget(entity, options.parentKey ?? '')
+  if (parent !== entity && linkParent(parent).depth >= MAX_LINK_DEPTH) {
+    throw new Error('The builder joins up to two levels deep; edit the XML to go deeper.')
+  }
   const parentName = parent.getAttribute('name')
   const referencing = options.direction ? options.direction === 'many-to-one' : relationship.ReferencingEntity === parentName
   if (

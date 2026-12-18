@@ -141,9 +141,31 @@ describe('Query Studio', () => {
     expect(screen.queryByRole('columnheader', { name: 'accountid' })).toBeNull()
     expect(screen.getByRole('table').closest('div')?.className).not.toContain('slate-950')
     expect(screen.getByRole('checkbox', { name: 'Select preview row 1' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show record ID' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show IDs' }))
     expect(screen.getByRole('columnheader', { name: 'accountid' })).toBeTruthy()
     expect(localStorage.getItem('u365.queryStudio.showRecordId')).toBe('true')
+  })
+
+  it('hides lookup ID columns by default and keeps queried columns that have no values', async () => {
+    const id = '00000000-0000-0000-0000-000000000001'
+    mocks.fetchPreview.mockResolvedValue({
+      data: [{ accountid: id, name: 'Example', _primarycontactid_value: id }],
+      uniqueidattribute: 'accountid'
+    })
+    render(<FetchPage />)
+    fireEvent.change(xmlInput(), {
+      target: {
+        value:
+          '<fetch><entity name="account"><attribute name="name"/><attribute name="primarycontactid"/><link-entity name="contact" alias="pc" from="contactid" to="primarycontactid" link-type="outer"><attribute name="birthdate"/></link-entity></entity></fetch>'
+      }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    await screen.findByText('Example')
+    expect(screen.queryByRole('columnheader', { name: '_primarycontactid_value' })).toBeNull()
+    expect(screen.getByRole('columnheader', { name: 'pc.birthdate' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show IDs' }))
+    expect(screen.getByRole('columnheader', { name: '_primarycontactid_value' })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'accountid' })).toBeTruthy()
   })
 
   it('formats before execution and supports preview-only selection across JSON and table views', async () => {
@@ -674,6 +696,62 @@ describe('Query Studio views and joins', () => {
     expect((screen.getByLabelText('Apply to') as HTMLSelectElement).value).toBe('pc')
     openTab('Columns')
     await waitFor(() => expect(columnBox('fullname')).toBeTruthy())
+  })
+
+  it('builds nested joins with columns from the Related tables tab, up to two levels', async () => {
+    const lookup = (schema: string, from: string, attribute: string, to: string) => ({
+      SchemaName: schema,
+      ReferencingEntity: from,
+      ReferencingAttribute: attribute,
+      ReferencedEntity: to,
+      ReferencedAttribute: `${to}id`
+    })
+    const columnsFor: Record<string, string> = { account: 'accountnumber', contact: 'fullname', systemuser: 'domainname' }
+    mocks.retrieveAttributes.mockImplementation(async (key: string) => ({
+      value: [{ LogicalName: columnsFor[key.match(/'(\w+)'/)![1]], IsValidForRead: true }]
+    }))
+    const lookups: Record<string, ReturnType<typeof lookup>[]> = {
+      account: [lookup('account_primary_contact', 'account', 'primarycontactid', 'contact')],
+      contact: [lookup('contact_owning_user', 'contact', 'owninguser', 'systemuser')],
+      systemuser: [lookup('systemuser_bu', 'systemuser', 'businessunitid', 'businessunit')]
+    }
+    mocks.retrieveEntity.mockImplementation(async (key: string, _select: unknown, expand: unknown) =>
+      expand ? { ManyToOneRelationships: lookups[key.match(/'(\w+)'/)![1]] ?? [], OneToManyRelationships: [] } : {}
+    )
+    render(<FetchPage />)
+    openTab('Related tables')
+    const join = async (key: string) => {
+      const relationship = (await builder().findByLabelText('Relationship')) as HTMLSelectElement
+      await waitFor(() => expect(relationship.disabled).toBe(false))
+      fireEvent.change(relationship, { target: { value: key } })
+      fireEvent.click(builder().getByRole('button', { name: 'Add related table' }))
+    }
+    await join('many-to-one:account_primary_contact')
+    // The new table opens on its columns, right in the Related tables tab.
+    await waitFor(() => expect(columnBox('fullname')).toBeTruthy())
+    fireEvent.click(columnBox('fullname')!)
+    fireEvent.click(builder().getByRole('button', { name: 'Add column' }))
+    let doc = new DOMParser().parseFromString(xmlValue(), 'application/xml')
+    expect(doc.querySelector('entity > link-entity[alias="contact"] > attribute[name="fullname"]')).not.toBeNull()
+
+    fireEvent.click(builder().getByRole('button', { name: 'Join a table' }))
+    await join('many-to-one:contact_owning_user')
+    await waitFor(() => expect(columnBox('domainname')).toBeTruthy())
+    doc = new DOMParser().parseFromString(xmlValue(), 'application/xml')
+    expect(doc.querySelector('link-entity[alias="contact"] > link-entity[alias="systemuser"]')).not.toBeNull()
+    const tables = within(builder().getByRole('list', { name: 'Tables in this query' }))
+    expect(tables.getAllByRole('button').map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Base table'),
+      expect.stringContaining('contact · outer · 1 column'),
+      expect.stringContaining('systemuser · outer · No columns')
+    ])
+    // Two levels deep: no further joins from here.
+    expect(builder().queryByRole('button', { name: 'Join a table' })).toBeNull()
+    expect(builder().queryByLabelText('Relationship')).toBeNull()
+    expect(builder().getByRole('note').textContent).toContain('Two levels deep')
+    // Picking an earlier table switches the working table back.
+    fireEvent.click(tables.getAllByRole('button')[1])
+    expect((screen.getByLabelText('Apply to') as HTMLSelectElement).value).toBe('contact')
   })
 
   it('builds AND/OR filter groups from the Filters tab', async () => {

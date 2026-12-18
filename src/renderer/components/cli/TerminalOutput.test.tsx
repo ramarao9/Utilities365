@@ -62,3 +62,16 @@ describe('table GUID copying', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Clipboard access is unavailable'))
   })
 })
+
+describe('table footer', () => {
+  it('shows row and selection counts', () => {
+    render(
+      <TerminalOutput
+        output={{ type: CliResponseType.Table, success: true, message: '', response: { data: [{ a: 1 }, { a: 2 }] } }}
+        selection={{ selected: new Set([1]), selectable: () => true, toggleRow: () => {}, toggleAll: () => {} }}
+      />
+    )
+    expect(screen.getByText('Rows: 2 · Selected: 1')).toBeTruthy()
+    expect(screen.queryByText(/Displayed records/)).toBeNull()
+  })
+})

@@ -86,13 +86,19 @@ export const TerminalOutput = memo(function TerminalOutput({
   columnLabel,
   recordLink,
   appearance = 'terminal',
-  hiddenColumns
+  hiddenColumns,
+  columns,
+  fill = false
 }: {
   output: CliResponse
   selection?: TableSelection
   appearance?: TableAppearance
+  /** Table fills its container's height and scrolls inside it, instead of capping at a fixed height. */
+  fill?: boolean
   /** Result keys left out of the table; rows keep them for links and selection. */
   hiddenColumns?: ReadonlySet<string>
+  /** Column order to show, including columns no row has a value for; defaults to the rows' keys. */
+  columns?: readonly string[]
   /** Header text for a result key; the key itself is shown as a tooltip when they differ. */
   columnLabel?: (key: string) => string
   /** URL that opens the row's record when this cell is clicked, or undefined for plain text. */
@@ -108,6 +114,8 @@ export const TerminalOutput = memo(function TerminalOutput({
           recordLink={recordLink}
           appearance={appearance}
           hiddenColumns={hiddenColumns}
+          columns={columns}
+          fill={fill}
         />
       )
     case CliResponseType.JSON:
@@ -152,7 +160,9 @@ function TableOutput({
   columnLabel,
   recordLink,
   appearance,
-  hiddenColumns
+  hiddenColumns,
+  columns: requested,
+  fill
 }: {
   output: CliResponse
   selection?: TableSelection
@@ -160,13 +170,15 @@ function TableOutput({
   recordLink?: RecordLink
   appearance: TableAppearance
   hiddenColumns?: ReadonlySet<string>
+  columns?: readonly string[]
+  fill: boolean
 }) {
   const style = tableStyles[appearance]
   const data = (output.response?.data ?? []) as Record<string, unknown>[]
   const idKey = output.response?.uniqueidattribute as string | undefined
   const columns = useMemo(
-    () => [...new Set(data.flatMap((row) => Object.keys(row)))].filter((key) => !hiddenColumns?.has(key)),
-    [data, hiddenColumns]
+    () => (requested ?? [...new Set(data.flatMap((row) => Object.keys(row)))]).filter((key) => !hiddenColumns?.has(key)),
+    [data, hiddenColumns, requested]
   )
   const { copy, message } = useCopyFeedback()
   const selectable = selection
@@ -176,8 +188,8 @@ function TableOutput({
   if (columns.length === 0) return <Line>{output.message}</Line>
 
   return (
-    <div className="my-2">
-      <div className={cn('max-h-[28rem] overflow-auto rounded-md ring-1', style.frame)}>
+    <div className={fill ? 'flex h-full min-h-0 flex-col' : 'my-2'}>
+      <div className={cn(fill ? 'min-h-0 flex-1' : 'max-h-[28rem]', 'overflow-auto rounded-md ring-1', style.frame)}>
         <table className="min-w-full text-left font-mono text-xs">
           <thead className={cn('sticky top-0', style.head)}>
             <tr>
@@ -268,9 +280,12 @@ function TableOutput({
           </tbody>
         </table>
       </div>
-      <p className={cn('mt-1 text-xs', style.note)}>Displayed records: {data.length}</p>
-      {output.message && <p className={cn('mt-1 text-xs', style.note)}>{output.message}</p>}
-      <p role="status" className={cn('mt-1 text-xs', style.status)}>
+      <p className={cn('mt-1 shrink-0 text-xs tabular-nums', style.note)}>
+        Rows: {data.length}
+        {selection && ` · Selected: ${selection.selected.size}`}
+      </p>
+      {output.message && <p className={cn('mt-1 shrink-0 text-xs', style.note)}>{output.message}</p>}
+      <p role="status" className={cn('mt-1 shrink-0 text-xs empty:hidden', style.status)}>
         {message}
       </p>
     </div>

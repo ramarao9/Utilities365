@@ -12,12 +12,13 @@ interface FieldProps {
   error?: string
   required?: boolean
   children: (id: string) => ReactNode
+  className?: string
 }
 
-export function Field({ label, hint, error, required, children }: FieldProps) {
+export function Field({ label, hint, error, required, children, className }: FieldProps) {
   const id = useId()
   return (
-    <div className="space-y-1.5">
+    <div className={cn('space-y-1.5', className)}>
       <label htmlFor={id} className="block text-sm font-medium text-slate-700 dark:text-slate-300">
         {label}
         {required && <span className="ml-0.5 text-red-500">*</span>}

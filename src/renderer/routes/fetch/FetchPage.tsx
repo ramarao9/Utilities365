@@ -24,6 +24,7 @@ import {
   selectedColumns,
   starterFetch,
   uniqueAlias,
+  type FetchTarget,
   type LinkType,
   type Relationship,
   type RelationshipDirection
@@ -46,6 +47,7 @@ import {
 } from './friendlyNames'
 import { FetchTree } from './FetchTree'
 import { ColumnPicker } from './ColumnPicker'
+import { RelatedTables, type RelatedMode } from './RelatedTables'
 import { TablePicker } from './TablePicker'
 import { nodeAt, parseFetchTree, removeNode, targetKeyFor, updateNodeAttributes, type FetchNode } from './fetchTreeModel'
 import {
@@ -57,6 +59,7 @@ import {
   type StateTransitionResult
 } from './stateTransitions'
 import { hasBaseIdProjection } from './selection'
+import { idOnlyColumns, resultColumns } from './resultColumns'
 
 type Metadata = {
   target: string
@@ -150,6 +153,7 @@ export function FetchPage() {
   const [relationshipSearch, setRelationshipSearch] = useState('')
   const [alias, setAlias] = useState('')
   const [linkType, setLinkType] = useState<LinkType>('outer')
+  const [relatedMode, setRelatedMode] = useState<RelatedMode>('columns')
   const [views, setViews] = useState<{ table: string; list: TableView[]; warning: string } | null>(null)
   const [viewsLoading, setViewsLoading] = useState(false)
   const [viewsError, setViewsError] = useState('')
@@ -218,7 +222,7 @@ export function FetchPage() {
     } catch (error) {
       try {
         return {
-          targets: [{ key: '', name: fetchEntityName(xml) }],
+          targets: [{ key: '', name: fetchEntityName(xml), parentKey: null, depth: 0 }] as FetchTarget[],
           error: error instanceof Error ? error.message : 'Invalid query.'
         }
       } catch {
@@ -593,7 +597,8 @@ export function FetchPage() {
     )
     if (!added) return
     selectTarget(joined)
-    setMessage(`Joined ${tableText(relatedTable(found))} as "${joined}". Add its columns or filters now — Apply to is set to it.`)
+    setRelatedMode('columns')
+    setMessage(`Joined ${tableText(relatedTable(found))} as "${joined}". Pick its columns below or join another table from it.`)
   }
 
   const addGroup = (type: 'and' | 'or') => {
@@ -608,6 +613,23 @@ export function FetchPage() {
       setMessage(`Added an ${type.toUpperCase()} group. New conditions go into it.`)
     }
   }
+
+  const columnPicker = (
+    <ColumnPicker
+      key={`${baseName ?? ''}|${target}`}
+      columns={currentMetadata?.attributes ?? []}
+      label={columnText}
+      inQuery={columnInfo.names}
+      allColumns={columnInfo.all}
+      disabled={!currentMetadata || metadataLoading}
+      emptyText={metadataLoading ? 'Loading columns…' : 'Metadata unavailable.'}
+      onAdd={(names) => {
+        const added = edit(() => addColumns(xml, target, names))
+        if (added) setMessage(names.length === 1 ? 'Added 1 column.' : `Added ${names.length} columns.`)
+        return added
+      }}
+    />
+  )
 
   const removeTreeNode = (node: FetchNode, summary: string) => {
     if (node.children.length && !window.confirm(`Remove this <${node.tag}> and everything inside it?`)) return
@@ -742,7 +764,13 @@ export function FetchPage() {
       : ''
   const stateDisabled = busy || !capability?.supported || !projectionSafe || !selectedIds.length
   const idColumn = preview?.uniqueidattribute
-  const hiddenColumns = useMemo(() => (idColumn && !showId ? new Set([idColumn]) : undefined), [idColumn, showId])
+  const tableColumns = useMemo(() => (preview ? resultColumns(previewXml, preview.data) : []), [preview, previewXml])
+  const idColumns = useMemo(() => {
+    const ids = preview ? idOnlyColumns(tableColumns, preview.data) : new Set<string>()
+    if (idColumn) ids.add(idColumn)
+    return ids
+  }, [preview, tableColumns, idColumn])
+  const hiddenColumns = showId ? undefined : idColumns
   const recordLink = preview?.primarynameattribute
     ? (key: string, row: Record<string, unknown>) => {
         if (key !== preview.primarynameattribute) return undefined
@@ -786,14 +814,14 @@ export function FetchPage() {
   ]
 
   return (
-    <div className="space-y-5 p-6">
-      <header>
+    <div className="flex flex-col gap-5 p-6 lg:h-full lg:min-h-0">
+      <header className="shrink-0">
         <h1 className="text-xl font-semibold tracking-tight">Query Studio</h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Build, preview, count and export FetchXML queries.</p>
       </header>
       <section
         aria-label="Query scope"
-        className="grid gap-4 rounded-xl bg-white p-4 ring-1 ring-slate-200 md:grid-cols-2 dark:bg-slate-900 dark:ring-slate-700"
+        className="grid shrink-0 gap-4 rounded-xl bg-white p-4 ring-1 ring-slate-200 md:grid-cols-2 dark:bg-slate-900 dark:ring-slate-700"
       >
         <div className="min-w-0 space-y-1">
           <Field label="Table">
@@ -872,7 +900,7 @@ export function FetchPage() {
       <div
         role="toolbar"
         aria-label="Fetch commands"
-        className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white py-3 dark:border-slate-800 dark:bg-slate-900"
+        className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white py-3 dark:border-slate-800 dark:bg-slate-900"
       >
         <Button disabled={busy} onClick={() => void run('preview')}>
           Run
@@ -905,8 +933,8 @@ export function FetchPage() {
           />
         </div>
       </div>
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[minmax(0,1fr)_24rem_24rem]">
-        <div className="min-w-0 space-y-4">
+      <div className="grid gap-5 lg:min-h-[36rem] lg:flex-1 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)] 2xl:grid-cols-[minmax(0,1fr)_24rem_24rem]">
+        <div className="flex min-w-0 flex-col gap-4 lg:min-h-0">
           {progress !== null && busy && <p role="status">Processed {progress} rows…</p>}
           {error && (
             <p role="alert" className="text-sm text-red-600">
@@ -919,7 +947,7 @@ export function FetchPage() {
             </p>
           )}
           {bulkReport && (
-            <div role="status" className="space-y-1 text-sm">
+            <div role="status" className="max-h-32 shrink-0 space-y-1 overflow-auto text-sm">
               <p>
                 {bulkReport.cancelled ? 'Cancelled. ' : ''}
                 {bulkReport.succeeded.length} succeeded, {bulkReport.failed.length} failed, {bulkReport.notAttempted.length} not
@@ -939,9 +967,16 @@ export function FetchPage() {
               {bulkReport.invalid.length > 0 && <p>Invalid IDs: {bulkReport.invalid.length}; no updates attempted.</p>}
             </div>
           )}
-          <Tabs label="Query and results" tabs={mainTabs} active={mainTab} onChange={setMainTab}>
+          <Tabs
+            label="Query and results"
+            tabs={mainTabs}
+            active={mainTab}
+            onChange={setMainTab}
+            className="flex min-h-[24rem] flex-col lg:min-h-0 lg:flex-1"
+            panelClassName="flex min-h-0 flex-1 flex-col"
+          >
             {mainTab === 'xml' && (
-              <Field label="FetchXML">
+              <Field label="FetchXML" className="flex min-h-0 flex-1 flex-col">
                 {(id) => (
                   <textarea
                     id={id}
@@ -971,7 +1006,7 @@ export function FetchPage() {
                         resetBuilder()
                       setXml(nextXml)
                     }}
-                    className={`${inputClass} font-mono`}
+                    className={`${inputClass} min-h-0 flex-1 resize-none font-mono`}
                     spellCheck={false}
                   />
                 )}
@@ -979,8 +1014,8 @@ export function FetchPage() {
             )}
             {mainTab === 'results' &&
               (preview ? (
-                <section aria-label="Preview results" className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
+                <section aria-label="Preview results" className="flex min-h-0 flex-1 flex-col gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
                     <SegmentedControl
                       label="Result view"
                       value={view}
@@ -1014,9 +1049,9 @@ export function FetchPage() {
                         <span className="sr-only">{stateBlocker}</span>
                       </span>
                     )}
-                    {view === 'table' && idColumn && (
+                    {view === 'table' && idColumns.size > 0 && (
                       <label
-                        title={`Show the record's unique identifier (${idColumn}) as a column.`}
+                        title="Show columns that hold only record IDs (GUIDs), such as the record's own ID and lookup IDs."
                         className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300"
                       >
                         <input
@@ -1025,7 +1060,7 @@ export function FetchPage() {
                           checked={showId}
                           onChange={(event) => setShowId(event.target.checked)}
                         />
-                        Show record ID
+                        Show IDs
                       </label>
                     )}
                     {stale && (
@@ -1072,11 +1107,13 @@ export function FetchPage() {
                     )}
                   </div>
                   {view === 'table' ? (
-                    <div>
+                    <div className="min-h-0 flex-1">
                       <TerminalOutput
-                        output={{ type: CliResponseType.Table, response: preview, message: 'Preview only.', success: true }}
+                        output={{ type: CliResponseType.Table, response: preview, message: '', success: true }}
                         appearance="surface"
+                        fill
                         hiddenColumns={hiddenColumns}
+                        columns={tableColumns}
                         columnLabel={headerLabel}
                         recordLink={recordLink}
                         selection={{
@@ -1100,9 +1137,9 @@ export function FetchPage() {
                   ) : (
                     <>
                       {nameMode === 'friendly' && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">JSON always shows logical names.</p>
+                        <p className="shrink-0 text-xs text-slate-500 dark:text-slate-400">JSON always shows logical names.</p>
                       )}
-                      <pre className="max-h-[32rem] overflow-auto rounded-md bg-white p-3 text-xs text-slate-800 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700">
+                      <pre className="min-h-0 flex-1 overflow-auto rounded-md bg-white p-3 text-xs text-slate-800 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700">
                         {JSON.stringify(preview.data, null, 2)}
                       </pre>
                     </>
@@ -1113,10 +1150,10 @@ export function FetchPage() {
               ))}
           </Tabs>
         </div>
-        <div className="space-y-5 2xl:contents 2xl:space-y-0">
-          <section aria-label="Query structure" className={railPanel}>
-            <h2 className="text-base font-semibold">Query structure</h2>
-            <p className="mt-1 mb-3 text-sm text-slate-500 dark:text-slate-400">
+        <div className="flex min-w-0 flex-col gap-5 lg:min-h-0 2xl:contents">
+          <section aria-label="Query structure" className={`${railPanel} lg:max-h-[35%] 2xl:max-h-none`}>
+            <h2 className="shrink-0 text-base font-semibold">Query structure</h2>
+            <p className="mt-1 mb-3 shrink-0 text-sm text-slate-500 dark:text-slate-400">
               Select an element to edit or remove it. Stays in sync with the XML.
             </p>
             <FetchTree
@@ -1130,11 +1167,13 @@ export function FetchPage() {
               onUpdate={updateTreeNode}
             />
           </section>
-          <aside aria-label="Query builder" className={railPanel}>
-            <h2 className="text-base font-semibold">Query builder</h2>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Adds to the XML. Review changes before running.</p>
-            <fieldset disabled={busy} className="mt-4 min-w-0 space-y-4">
-              <div className="space-y-3">
+          <aside aria-label="Query builder" className={`${railPanel} lg:flex-1`}>
+            <h2 className="shrink-0 text-base font-semibold">Query builder</h2>
+            <p className="mt-1 shrink-0 text-sm text-slate-500 dark:text-slate-400">
+              Adds to the XML. Review changes before running.
+            </p>
+            <fieldset disabled={busy} className="mt-4 flex min-w-0 flex-col gap-4 lg:min-h-0 lg:flex-1">
+              <div className="shrink-0 space-y-3">
                 <Field label="Apply to">
                   {(id) => (
                     <Select id={id} value={target} onChange={(event) => selectTarget(event.target.value)}>
@@ -1143,6 +1182,8 @@ export function FetchPage() {
                         .filter((item) => item.key)
                         .map((item) => (
                           <option key={item.key} value={item.key}>
+                            {'\u00a0\u00a0'.repeat(item.depth - 1)}
+                            {item.depth > 1 ? '↳ ' : ''}
                             {tableText(item.name)} — {item.key}
                           </option>
                         ))}
@@ -1181,23 +1222,15 @@ export function FetchPage() {
                   Reload metadata
                 </Button>
               </div>
-              <Tabs label="Query builder sections" tabs={builderTabs} active={tab} onChange={setTab}>
-                {tab === 'columns' && (
-                  <ColumnPicker
-                    key={`${baseName ?? ''}|${target}`}
-                    columns={currentMetadata?.attributes ?? []}
-                    label={columnText}
-                    inQuery={columnInfo.names}
-                    allColumns={columnInfo.all}
-                    disabled={!currentMetadata || metadataLoading}
-                    emptyText={metadataLoading ? 'Loading columns…' : 'Metadata unavailable.'}
-                    onAdd={(names) => {
-                      const added = edit(() => addColumns(xml, target, names))
-                      if (added) setMessage(names.length === 1 ? 'Added 1 column.' : `Added ${names.length} columns.`)
-                      return added
-                    }}
-                  />
-                )}
+              <Tabs
+                label="Query builder sections"
+                tabs={builderTabs}
+                active={tab}
+                onChange={setTab}
+                className="flex flex-col lg:min-h-0 lg:flex-1"
+                panelClassName="lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+              >
+                {tab === 'columns' && columnPicker}
                 {tab === 'filters' && (
                   <div className="space-y-3">
                     <div className="space-y-1.5">
@@ -1361,113 +1394,119 @@ export function FetchPage() {
                   </div>
                 )}
                 {tab === 'related' && (
-                  <div className="space-y-3">
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Join from{' '}
-                      <span className="font-medium text-slate-700 dark:text-slate-200">
-                        {selectedTargetName ? tableText(selectedTargetName) : 'the selected table'}
-                        {target ? ` (${target})` : ''}
-                      </span>
-                      . Change Apply to to join from another table.
-                    </p>
-                    {(currentMetadata?.relationships.length ?? 0) > 10 && (
-                      <TextInput
-                        aria-label="Search relationships"
-                        placeholder="Search relationships…"
-                        value={relationshipSearch}
-                        onChange={(event) => setRelationshipSearch(event.target.value)}
-                      />
-                    )}
-                    <Field label="Relationship">
-                      {(id) => (
-                        <Select
-                          id={id}
-                          value={currentMetadata ? relationship : ''}
-                          disabled={!currentMetadata || metadataLoading || !currentMetadata.relationships.length}
-                          onChange={(event) => pickRelationship(event.target.value)}
-                        >
-                          <option value="">
-                            {currentMetadata?.relationships.length ? 'Choose a related table…' : 'No relationships available'}
-                          </option>
-                          {(['many-to-one', 'one-to-many'] as const).map((direction) => {
-                            const search = relationshipSearch.trim().toLowerCase()
-                            const items = (currentMetadata?.relationships ?? [])
-                              .filter((item) => item.direction === direction)
-                              .map((item) => ({ item, label: relationshipLabel(item) }))
-                              .filter(
-                                ({ item, label }) => !search || item.key === relationship || label.toLowerCase().includes(search)
-                              )
-                              .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
-                            if (!items.length) return null
-                            return (
-                              <optgroup
-                                key={direction}
-                                label={
-                                  direction === 'many-to-one'
-                                    ? 'Lookups on this table (N:1)'
-                                    : 'Tables that look up to this one (1:N)'
-                                }
-                              >
-                                {items.map(({ item, label }) => (
-                                  <option key={item.key} value={item.key}>
-                                    {label}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            )
-                          })}
-                        </Select>
-                      )}
-                    </Field>
-                    {selectedRelationship && (
-                      <>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {selectedRelationship.direction === 'many-to-one'
-                            ? `Each ${tableText(selectedRelationship.ReferencingEntity)} row is matched to the ${tableText(selectedRelationship.ReferencedEntity)} it points to.`
-                            : `Each ${tableText(selectedRelationship.ReferencedEntity)} row is matched to the ${tableText(selectedRelationship.ReferencingEntity)} rows that point to it (one result row per match).`}
-                        </p>
-                        <Field label="Alias" error={aliasError || undefined}>
+                  <RelatedTables
+                    xml={xml}
+                    targets={targetInfo.error ? [] : targets}
+                    selected={target}
+                    onSelect={selectTarget}
+                    mode={relatedMode}
+                    onModeChange={setRelatedMode}
+                    tableText={tableText}
+                    disabled={busy}
+                    columnPicker={columnPicker}
+                    joinForm={
+                      <div className="space-y-3">
+                        {(currentMetadata?.relationships.length ?? 0) > 10 && (
+                          <TextInput
+                            aria-label="Search relationships"
+                            placeholder="Search relationships…"
+                            value={relationshipSearch}
+                            onChange={(event) => setRelationshipSearch(event.target.value)}
+                          />
+                        )}
+                        <Field label="Relationship">
                           {(id) => (
-                            <TextInput
+                            <Select
                               id={id}
-                              value={alias}
-                              spellCheck={false}
-                              className="font-mono"
-                              onChange={(event) => setAlias(event.target.value)}
-                            />
+                              value={currentMetadata ? relationship : ''}
+                              disabled={!currentMetadata || metadataLoading || !currentMetadata.relationships.length}
+                              onChange={(event) => pickRelationship(event.target.value)}
+                            >
+                              <option value="">
+                                {currentMetadata?.relationships.length ? 'Choose a related table…' : 'No relationships available'}
+                              </option>
+                              {(['many-to-one', 'one-to-many'] as const).map((direction) => {
+                                const search = relationshipSearch.trim().toLowerCase()
+                                const items = (currentMetadata?.relationships ?? [])
+                                  .filter((item) => item.direction === direction)
+                                  .map((item) => ({ item, label: relationshipLabel(item) }))
+                                  .filter(
+                                    ({ item, label }) =>
+                                      !search || item.key === relationship || label.toLowerCase().includes(search)
+                                  )
+                                  .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
+                                if (!items.length) return null
+                                return (
+                                  <optgroup
+                                    key={direction}
+                                    label={
+                                      direction === 'many-to-one'
+                                        ? 'Lookups on this table (N:1)'
+                                        : 'Tables that look up to this one (1:N)'
+                                    }
+                                  >
+                                    {items.map(({ item, label }) => (
+                                      <option key={item.key} value={item.key}>
+                                        {label}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                )
+                              })}
+                            </Select>
                           )}
                         </Field>
-                        <div className="space-y-1">
-                          <span className="text-sm font-medium">Join type</span>
-                          <div>
-                            <SegmentedControl
-                              label="Join type"
-                              value={linkType}
-                              disabled={busy}
-                              onChange={setLinkType}
-                              options={[
-                                { value: 'outer', label: 'Outer' },
-                                { value: 'inner', label: 'Inner' }
-                              ]}
-                            />
-                          </div>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {linkType === 'outer'
-                              ? 'Outer keeps every row, even when there is no related row.'
-                              : 'Inner keeps only rows that have a related row.'}
-                          </p>
-                        </div>
-                      </>
-                    )}
-                    <Button
-                      size="sm"
-                      disabled={!currentMetadata || metadataLoading || !selectedRelationship || !!aliasError}
-                      variant="secondary"
-                      onClick={addJoin}
-                    >
-                      Add related table
-                    </Button>
-                  </div>
+                        {selectedRelationship && (
+                          <>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              {selectedRelationship.direction === 'many-to-one'
+                                ? `Each ${tableText(selectedRelationship.ReferencingEntity)} row is matched to the ${tableText(selectedRelationship.ReferencedEntity)} it points to.`
+                                : `Each ${tableText(selectedRelationship.ReferencedEntity)} row is matched to the ${tableText(selectedRelationship.ReferencingEntity)} rows that point to it (one result row per match).`}
+                            </p>
+                            <Field label="Alias" error={aliasError || undefined}>
+                              {(id) => (
+                                <TextInput
+                                  id={id}
+                                  value={alias}
+                                  spellCheck={false}
+                                  className="font-mono"
+                                  onChange={(event) => setAlias(event.target.value)}
+                                />
+                              )}
+                            </Field>
+                            <div className="space-y-1">
+                              <span className="text-sm font-medium">Join type</span>
+                              <div>
+                                <SegmentedControl
+                                  label="Join type"
+                                  value={linkType}
+                                  disabled={busy}
+                                  onChange={setLinkType}
+                                  options={[
+                                    { value: 'outer', label: 'Outer' },
+                                    { value: 'inner', label: 'Inner' }
+                                  ]}
+                                />
+                              </div>
+                              <p className="text-xs text-slate-500 dark:text-slate-400">
+                                {linkType === 'outer'
+                                  ? 'Outer keeps every row, even when there is no related row.'
+                                  : 'Inner keeps only rows that have a related row.'}
+                              </p>
+                            </div>
+                          </>
+                        )}
+                        <Button
+                          size="sm"
+                          disabled={!currentMetadata || metadataLoading || !selectedRelationship || !!aliasError}
+                          variant="secondary"
+                          onClick={addJoin}
+                        >
+                          Add related table
+                        </Button>
+                      </div>
+                    }
+                  />
                 )}
               </Tabs>
             </fieldset>
@@ -1479,7 +1518,8 @@ export function FetchPage() {
   )
 }
 
-const railPanel = 'min-w-0 rounded-xl bg-white p-5 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700'
+const railPanel =
+  'flex min-w-0 flex-col rounded-xl lg:min-h-0 bg-white p-5 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700'
 
 /** Icon-only state action. A disabled button can't show a tooltip, so the hint sits on a wrapper. */
 function StateAction({

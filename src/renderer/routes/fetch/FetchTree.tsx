@@ -175,8 +175,12 @@ export function FetchTree({ tree, error, selected, disabled, labels, onSelect, o
   }
 
   return (
-    <div className="space-y-3">
-      <div role="tree" aria-label="FetchXML structure" className="rounded-md py-1 ring-1 ring-slate-200 dark:ring-slate-700">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div
+        role="tree"
+        aria-label="FetchXML structure"
+        className="min-h-0 flex-1 overflow-auto rounded-md py-1 ring-1 ring-slate-200 dark:ring-slate-700"
+      >
         {rows.map((row, index) => {
           const { node, depth, table } = row
           const key = keyOf(node.path)
@@ -281,7 +285,7 @@ function NodeEditor({
   return (
     <form
       aria-label={`Edit ${node.tag}`}
-      className="space-y-2 rounded-md bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-700"
+      className="shrink-0 space-y-2 rounded-md bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-700"
       onSubmit={(event) => {
         event.preventDefault()
         if (Object.keys(changes).length) onApply(changes)

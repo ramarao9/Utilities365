@@ -28,8 +28,8 @@ describe('guided FetchXML additions', () => {
     expect(doc.querySelectorAll('entity > filter')).toHaveLength(1)
     expect(doc.querySelector('filter[type="or"] condition:last-child')?.getAttribute('value')).toBe('A & "B"')
     expect(fetchTargets(updated)).toEqual([
-      { key: '', name: 'account' },
-      { key: 'c', name: 'contact' }
+      { key: '', name: 'account', parentKey: null, depth: 0 },
+      { key: 'c', name: 'contact', parentKey: '', depth: 1, linkType: undefined }
     ])
   })
 
@@ -84,7 +84,7 @@ describe('guided FetchXML additions', () => {
       '<fetch>\n  <entity name="contact">\n    <attribute name="contactid" />\n    <attribute name="fullname" />\n  </entity>\n</fetch>'
     )
     expect(starterFetch('activitypointer', 'activityid', null)).toContain('<attribute name="activityid" />\n  </entity>')
-    expect(fetchTargets(starterFetch('contact', 'contactid'))).toEqual([{ key: '', name: 'contact' }])
+    expect(fetchTargets(starterFetch('contact', 'contactid'))).toEqual([{ key: '', name: 'contact', parentKey: null, depth: 0 }])
     expect(() => starterFetch('bad"name', 'id')).toThrow()
     expect(() => starterFetch('contact', 'x" /><all-attributes')).toThrow()
   })
@@ -152,6 +152,25 @@ describe('guided FetchXML additions', () => {
     expect(link?.getAttribute('to')).toBe('owninguser')
     expect(() => addRelationship(xml, relationship, { parentKey: 'pc', alias: 'PC' })).toThrow('already uses this alias')
     expect(() => addRelationship(xml, relationship, { parentKey: '', alias: 'x' })).toThrow('does not belong')
+  })
+
+  it('reports join depth and parents, and stops joining two levels deep', () => {
+    const xml =
+      '<fetch><entity name="account"><link-entity name="contact" alias="pc" link-type="outer"><filter><condition attribute="x" operator="null"/></filter><link-entity name="systemuser" alias="owner"/></link-entity><link-entity name="team" alias="t"/></entity></fetch>'
+    expect(fetchTargets(xml).map(({ key, parentKey, depth, linkType }) => ({ key, parentKey, depth, linkType }))).toEqual([
+      { key: '', parentKey: null, depth: 0, linkType: undefined },
+      { key: 'pc', parentKey: '', depth: 1, linkType: 'outer' },
+      { key: 'owner', parentKey: 'pc', depth: 2, linkType: undefined },
+      { key: 't', parentKey: '', depth: 1, linkType: undefined }
+    ])
+    const relationship = {
+      SchemaName: 'systemuser_businessunit',
+      ReferencingEntity: 'systemuser',
+      ReferencingAttribute: 'businessunitid',
+      ReferencedEntity: 'businessunit',
+      ReferencedAttribute: 'businessunitid'
+    }
+    expect(() => addRelationship(xml, relationship, { parentKey: 'owner', alias: 'bu' })).toThrow('two levels deep')
   })
 
   it('treats a self-referencing one-to-many relationship as child rows', () => {
