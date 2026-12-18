@@ -54,10 +54,14 @@ export default defineConfig(({ mode, command }) => ({
   build: {
     outDir: resolve(root, mode === 'resource' ? 'dist/resource' : 'dist/standalone'),
     emptyOutDir: true,
-    rollupOptions: {
+    // The single-bundle web resource is expected to exceed the default 500 kB warning.
+    chunkSizeWarningLimit: mode === 'resource' ? 1024 : undefined,
+    rolldownOptions: {
       input: mode === 'resource'
         ? [resolve(root, 'resource/index.html')]
-        : [resolve(root, 'index.html'), resolve(root, 'redirect.html')]
+        : [resolve(root, 'index.html'), resolve(root, 'redirect.html')],
+      // The web resource ships as one self-contained HTML file (scripts/single-file.mjs), so it has no lazy chunks.
+      output: mode === 'resource' ? { codeSplitting: false } : undefined
     }
   }
 }))

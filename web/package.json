@@ -6,9 +6,9 @@
   "engines": { "node": ">=22.22.2" },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "npm run typecheck && vite build && vite build --mode resource && npm run security:check",
+    "build": "npm run typecheck && vite build && vite build --mode resource && node scripts/single-file.mjs && npm run security:check",
     "build:standalone": "vite build && node scripts/security-check.mjs standalone",
-    "build:resource": "vite build --mode resource && node scripts/security-check.mjs resource",
+    "build:resource": "vite build --mode resource && node scripts/single-file.mjs && node scripts/security-check.mjs resource",
     "security:check": "node scripts/security-check.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

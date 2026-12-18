@@ -1,70 +1,84 @@
-# Utilities365: lint, test and package installers for Windows and macOS.
+# Utilities365: lint, test and package the desktop installers (Windows and macOS)
+# and the Dynamics web resource (a single HTML file).
 
 trigger:
   - main
-  - master
   - v2
 
-strategy:
-  matrix:
-    windows:
-      imageName: 'windows-latest'
-      distScript: 'dist:win'
-    mac:
-      imageName: 'macOS-latest'
-      distScript: 'dist:mac'
+jobs:
+  - job: desktop
+    displayName: 'Desktop installers'
+    strategy:
+      matrix:
+        windows:
+          imageName: 'windows-latest'
+          distScript: 'dist:win'
+        mac:
+          imageName: 'macOS-latest'
+          distScript: 'dist:mac'
+    pool:
+      vmImage: $(imageName)
+    steps:
+      - task: NodeTool@0
+        inputs:
+          versionSpec: '22.x'
+        displayName: 'Install Node.js'
 
-pool:
-  vmImage: $(imageName)
+      - script: npm ci
+        displayName: 'npm ci'
 
-steps:
-  - task: NodeTool@0
-    inputs:
-      versionSpec: '22.x'
-    displayName: 'Install Node.js'
+      - script: npm run lint
+        displayName: 'Lint'
 
-  - task: SonarCloudPrepare@1
-    inputs:
-      SonarCloud: 'SonarCloudUT365'
-      organization: 'ramarao9'
-      scannerMode: 'CLI'
-      configMode: 'manual'
-      cliProjectKey: 'ramarao9_Utilities365'
-      cliProjectName: 'Utilities365'
-      cliSources: 'src'
+      - script: npm test
+        displayName: 'Unit tests'
 
-  - script: npm ci
-    displayName: 'npm ci'
+      # `dist:*` runs typecheck + production build, then electron-builder.
+      - script: npm run $(distScript) -- --publish never
+        displayName: 'Build installers'
 
-  - script: npm run lint
-    displayName: 'Lint'
+      - task: CopyFiles@2
+        inputs:
+          SourceFolder: '$(Build.SourcesDirectory)/release'
+          Contents: |
+            **/*.exe
+            **/*.dmg
+            **/*.blockmap
+            **/latest*.yml
+          TargetFolder: '$(Build.ArtifactStagingDirectory)'
+          flattenFolders: true
+        displayName: 'Collect installers'
 
-  - script: npm test
-    displayName: 'Unit tests'
+      - task: PublishBuildArtifacts@1
+        inputs:
+          PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+          ArtifactName: 'installers-$(Agent.OS)'
+          publishLocation: 'Container'
 
-  # `dist:*` runs typecheck + production build, then electron-builder.
-  - script: npm run $(distScript) -- --publish never
-    displayName: 'Build installers'
+  - job: web
+    displayName: 'Web resource'
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+      - task: NodeTool@0
+        inputs:
+          versionSpec: '22.x'
+        displayName: 'Install Node.js'
 
-  - task: CopyFiles@2
-    inputs:
-      SourceFolder: '$(Build.SourcesDirectory)/release'
-      Contents: |
-        **/*.exe
-        **/*.dmg
-        **/*.blockmap
-        **/latest*.yml
-      TargetFolder: '$(Build.ArtifactStagingDirectory)'
-      flattenFolders: true
-    displayName: 'Collect installers'
+      - script: npm ci --prefix web
+        displayName: 'npm ci (web)'
 
-  - task: PublishBuildArtifacts@1
-    inputs:
-      PathtoPublish: '$(Build.ArtifactStagingDirectory)'
-      ArtifactName: 'installers-$(Agent.OS)'
-      publishLocation: 'Container'
+      - script: npm test --prefix web
+        displayName: 'Unit tests (web)'
 
-  - task: SonarCloudAnalyze@1
-  - task: SonarCloudPublish@1
-    inputs:
-      pollingTimeoutSec: '300'
+      # Typechecks, builds the standalone app and the web resource, packs the web resource
+      # into one HTML file, then runs the bundle security checks.
+      - script: npm run build --prefix web
+        displayName: 'Build web resource'
+
+      - task: PublishBuildArtifacts@1
+        inputs:
+          PathtoPublish: '$(Build.SourcesDirectory)/web/dist/webresource'
+          ArtifactName: 'web-resource'
+          publishLocation: 'Container'
+        displayName: 'Publish web resource'
