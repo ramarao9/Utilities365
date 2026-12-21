@@ -60,6 +60,7 @@ import {
 } from './stateTransitions'
 import { hasBaseIdProjection } from './selection'
 import { idOnlyColumns, resultColumns } from './resultColumns'
+import { AiAssistPanel } from './ai/AiAssistPanel'
 
 type Metadata = {
   target: string
@@ -808,6 +809,15 @@ export function FetchPage() {
     }
   }
 
+  /** Friendly names of the tables and columns in the query, for Local AI explanations. */
+  const explainLabels = useMemo(() => {
+    const result: Record<string, string> = {}
+    for (const name of treeTables) {
+      if (names[name]) result[name] = names[name]
+      for (const [column, label] of Object.entries(columnLabels[name] ?? {})) result[`${name}.${column}`] = label
+    }
+    return result
+  }, [treeTables, names, columnLabels])
   const mainTabs: { id: MainTab; label: string }[] = [
     { id: 'xml', label: 'FetchXML' },
     { id: 'results', label: 'Results' }
@@ -933,6 +943,19 @@ export function FetchPage() {
           />
         </div>
       </div>
+      <AiAssistPanel
+        table={baseName}
+        tableLabel={baseTableLabel}
+        xml={xml}
+        labels={explainLabels}
+        disabled={busy}
+        onApply={(next) => {
+          // A generated query is a new query: it may switch tables, so reset what depends on the old one.
+          setLoadedView(null)
+          applyXml(next, 'Applied the AI-generated query. Review it, then Run.')
+          setMainTab('xml')
+        }}
+      />
       <div className="grid gap-5 lg:min-h-[36rem] lg:flex-1 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)] 2xl:grid-cols-[minmax(0,1fr)_24rem_24rem]">
         <div className="flex min-w-0 flex-col gap-4 lg:min-h-0">
           {progress !== null && busy && <p role="status">Processed {progress} rows…</p>}
