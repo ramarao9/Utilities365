@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeOrgUrl, parseExternalUrl, parseSignInRequest } from './validation'
+import { normalizeOrgUrl, parseAiChatRequest, parseAiSettingsInput, parseExternalUrl, parseSignInRequest } from './validation'
 
 const appId = '11111111-2222-3333-4444-555555555555'
 
@@ -57,5 +57,33 @@ describe('parseExternalUrl', () => {
     ]) {
       expect(() => parseExternalUrl(url)).toThrow()
     }
+  })
+})
+
+describe('Local AI input parsers', () => {
+  const settings = { enabled: true, baseUrl: 'http://127.0.0.1:5273/v1', model: 'phi', requestTimeoutSec: 120 }
+
+  it('accepts settings and rejects unknown fields or silly timeouts', () => {
+    expect(parseAiSettingsInput(settings)).toMatchObject(settings)
+    expect(() => parseAiSettingsInput({ ...settings, extra: 1 })).toThrow()
+    expect(() => parseAiSettingsInput({ ...settings, requestTimeoutSec: 1 })).toThrow(/requestTimeoutSec/)
+  })
+
+  it('bounds chat requests', () => {
+    const requestId = crypto.randomUUID()
+    expect(parseAiChatRequest({ requestId, messages: [{ role: 'user', content: 'hi' }] })).toMatchObject({ requestId })
+    expect(() => parseAiChatRequest({ requestId: 'x', messages: [{ role: 'user', content: 'hi' }] })).toThrow()
+    expect(() => parseAiChatRequest({ requestId, messages: [{ role: 'tool', content: 'hi' }] })).toThrow()
+    expect(() => parseAiChatRequest({ requestId, messages: [] })).toThrow()
+    const big = 'x'.repeat(150_000)
+    expect(() =>
+      parseAiChatRequest({
+        requestId,
+        messages: [
+          { role: 'system', content: big },
+          { role: 'user', content: big }
+        ]
+      })
+    ).toThrow(/too long/)
   })
 })

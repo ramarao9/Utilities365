@@ -37,6 +37,16 @@ const api: U365Api = {
   },
   shell: {
     openExternal: (url) => call(IPC.shellOpenExternal, url)
+  },
+  ai: {
+    getSettings: () => call(IPC.aiGetSettings),
+    saveSettings: (input) => call(IPC.aiSaveSettings, input),
+    test: (request) => call(IPC.aiTest, request),
+    detectFoundry: () => call(IPC.aiDetectFoundry),
+    startFoundry: () => call(IPC.aiStartFoundry),
+    loadModel: (model) => call(IPC.aiLoadModel, model),
+    chat: (request) => call(IPC.aiChat, request),
+    cancel: (requestId) => call(IPC.aiCancel, requestId)
   }
 }
 

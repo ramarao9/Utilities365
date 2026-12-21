@@ -12,8 +12,96 @@ export const IPC = {
   authSignOut: 'auth:sign-out',
   authCancel: 'auth:cancel',
   clipboardWrite: 'clipboard:write',
-  shellOpenExternal: 'shell:open-external'
+  shellOpenExternal: 'shell:open-external',
+  aiGetSettings: 'ai:get-settings',
+  aiSaveSettings: 'ai:save-settings',
+  aiTest: 'ai:test',
+  aiDetectFoundry: 'ai:detect-foundry',
+  aiStartFoundry: 'ai:start-foundry',
+  aiLoadModel: 'ai:load-model',
+  aiChat: 'ai:chat',
+  aiCancel: 'ai:cancel'
 } as const
+
+/** Local AI (OpenAI-compatible endpoint on this machine) settings as the renderer sees them. */
+export interface AiSettings {
+  enabled: boolean
+  /** Normalized base URL ending in /v1, e.g. http://127.0.0.1:5273/v1. Always loopback. */
+  baseUrl: string
+  /** Model id sent with each request; empty until the user picks one. */
+  model: string
+  requestTimeoutSec: number
+  /** An API key is saved (encrypted). The key itself never reaches the renderer. */
+  hasApiKey: boolean
+  /** The endpoint was last identified as Foundry Local. */
+  isFoundry: boolean
+}
+
+export interface AiSettingsInput {
+  enabled: boolean
+  baseUrl: string
+  model: string
+  requestTimeoutSec: number
+  /** New API key; omitted keeps the saved one. */
+  apiKey?: string
+  clearApiKey?: boolean
+}
+
+export type AiProvider = 'foundry-local' | 'openai-compatible'
+
+export interface AiModelInfo {
+  id: string
+  /** Foundry Local only: whether the model is loaded in memory right now. */
+  loaded?: boolean
+}
+
+/** Tests an endpoint (not necessarily the saved one). */
+export interface AiTestRequest {
+  baseUrl: string
+  /** Optional key to try; when omitted the saved key is used. */
+  apiKey?: string
+}
+
+export interface AiTestResult {
+  provider: AiProvider
+  baseUrl: string
+  models: AiModelInfo[]
+  latencyMs: number
+}
+
+export interface AiDetectResult {
+  /** The foundry CLI was found on this machine. */
+  installed: boolean
+  /** The Foundry Local service answered. */
+  running: boolean
+  baseUrl?: string
+  message: string
+}
+
+export type AiChatRole = 'system' | 'user' | 'assistant'
+
+export interface AiChatMessage {
+  role: AiChatRole
+  content: string
+}
+
+export interface AiChatRequest {
+  /** Caller-generated UUID, used to cancel the request. */
+  requestId: string
+  messages: AiChatMessage[]
+  maxTokens?: number
+  temperature?: number
+}
+
+export interface AiChatResult {
+  content: string
+  finishReason: string
+  model: string
+  usage?: { promptTokens: number; completionTokens: number }
+  elapsedMs: number
+  /** Set when Foundry Local had moved to a new port and the saved endpoint was updated. */
+  baseUrlChanged?: string
+}
 
 export type AuthType = 'interactive' | 'clientCredentials'
 
@@ -101,5 +189,16 @@ export interface U365Api {
   }
   shell: {
     openExternal(url: string): Promise<void>
+  }
+  ai: {
+    getSettings(): Promise<AiSettings>
+    saveSettings(input: AiSettingsInput): Promise<AiSettings>
+    test(request: AiTestRequest): Promise<AiTestResult>
+    detectFoundry(): Promise<AiDetectResult>
+    startFoundry(): Promise<AiDetectResult>
+    /** Loads a Foundry Local model into memory (no-op for other providers). */
+    loadModel(model: string): Promise<void>
+    chat(request: AiChatRequest): Promise<AiChatResult>
+    cancel(requestId: string): Promise<void>
   }
 }

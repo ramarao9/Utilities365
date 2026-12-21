@@ -47,6 +47,17 @@ export function installBrowserPlatform(): void {
         }
         window.open(url.href, '_blank', 'noopener,noreferrer')
       }
+    },
+    // Local AI runs through the desktop app's main process only.
+    ai: {
+      getSettings: async () => unsupported(),
+      saveSettings: async () => unsupported(),
+      test: async () => unsupported(),
+      detectFoundry: async () => unsupported(),
+      startFoundry: async () => unsupported(),
+      loadModel: async () => unsupported(),
+      chat: async () => unsupported(),
+      cancel: async () => unsupported()
     }
   }
   Object.defineProperty(window, 'u365', { value: api, configurable: false, writable: false })

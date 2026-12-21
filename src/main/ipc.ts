@@ -4,7 +4,19 @@ import type { AuthService } from './auth/authService'
 import { listConnections, toSummary } from './connections'
 import { AppError, toIpcError } from './errors'
 import { isTrustedRendererUrl } from './security'
-import { parseExternalUrl, parseId, parseSignInRequest, parseText } from './validation'
+import * as ai from './ai/service'
+import { getAiSettings, saveAiSettings } from './ai/settings'
+import {
+  parseAiChatRequest,
+  parseAiSettingsInput,
+  parseAiTestRequest,
+  parseExternalUrl,
+  parseId,
+  parseModelName,
+  parseRequestId,
+  parseSignInRequest,
+  parseText
+} from './validation'
 
 type Handler = (...args: unknown[]) => unknown
 
@@ -39,4 +51,13 @@ export function registerIpcHandlers(auth: AuthService): void {
 
   handle(IPC.clipboardWrite, (text) => clipboard.writeText(parseText(text)))
   handle(IPC.shellOpenExternal, (url) => shell.openExternal(parseExternalUrl(url)))
+
+  handle(IPC.aiGetSettings, () => getAiSettings())
+  handle(IPC.aiSaveSettings, (input) => saveAiSettings(parseAiSettingsInput(input)))
+  handle(IPC.aiTest, (request) => ai.testEndpoint(parseAiTestRequest(request)))
+  handle(IPC.aiDetectFoundry, () => ai.detect())
+  handle(IPC.aiStartFoundry, () => ai.start())
+  handle(IPC.aiLoadModel, (model) => ai.ensureModelLoaded(parseModelName(model)))
+  handle(IPC.aiChat, (request) => ai.chat(parseAiChatRequest(request)))
+  handle(IPC.aiCancel, (id) => ai.cancel(parseRequestId(id)))
 }

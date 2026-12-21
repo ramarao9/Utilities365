@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { SignInRequest } from '@shared/ipc'
+import type { AiChatRequest, AiSettingsInput, AiTestRequest, SignInRequest } from '@shared/ipc'
 import { AppError } from './errors'
 
 /** Host suffixes of Dataverse / Dynamics 365 environments across Microsoft clouds. */
@@ -90,6 +90,69 @@ export function parseText(input: unknown, max = 1_000_000): string {
     throw new AppError('invalid_input', 'Invalid text.')
   }
   return input
+}
+
+function parseWith<T>(schema: z.ZodType<T>, input: unknown, what: string): T {
+  const parsed = schema.safeParse(input)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    const field = issue?.path.join('.') || what
+    throw new AppError('invalid_input', `Invalid ${field}: ${issue?.message ?? 'invalid value'}.`)
+  }
+  return parsed.data
+}
+
+const aiSettingsSchema = z
+  .object({
+    enabled: z.boolean(),
+    baseUrl: z.string().trim().min(1).max(500),
+    model: z.string().trim().max(200),
+    requestTimeoutSec: z.number().int().min(10).max(1800),
+    apiKey: z.string().max(1000).optional(),
+    clearApiKey: z.boolean().optional()
+  })
+  .strict()
+
+export function parseAiSettingsInput(input: unknown): AiSettingsInput {
+  return parseWith(aiSettingsSchema, input, 'settings')
+}
+
+export function parseAiTestRequest(input: unknown): AiTestRequest {
+  return parseWith(
+    z.object({ baseUrl: z.string().trim().min(1).max(500), apiKey: z.string().max(1000).optional() }).strict(),
+    input,
+    'request'
+  )
+}
+
+/** Total prompt size accepted from the renderer (characters across all messages). */
+export const MAX_AI_PROMPT_CHARS = 200_000
+
+const aiChatSchema = z
+  .object({
+    requestId: z.string().uuid(),
+    messages: z
+      .array(z.object({ role: z.enum(['system', 'user', 'assistant']), content: z.string().max(MAX_AI_PROMPT_CHARS) }).strict())
+      .min(1)
+      .max(20)
+      .refine((messages) => messages.reduce((sum, m) => sum + m.content.length, 0) <= MAX_AI_PROMPT_CHARS, {
+        message: 'the prompt is too long'
+      }),
+    maxTokens: z.number().int().min(1).max(32_000).optional(),
+    temperature: z.number().min(0).max(2).optional()
+  })
+  .strict()
+
+export function parseAiChatRequest(input: unknown): AiChatRequest {
+  return parseWith(aiChatSchema, input, 'request')
+}
+
+export function parseRequestId(input: unknown): string {
+  return parseWith(z.string().uuid(), input, 'request id')
+}
+
+export function parseModelName(input: unknown): string {
+  return parseWith(z.string().trim().min(1).max(200), input, 'model')
 }
 
 /** Only https links to Dataverse / Power Platform / Microsoft hosts may be opened externally. */
