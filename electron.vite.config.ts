@@ -34,6 +34,7 @@ export default defineConfig({
       }
     },
     plugins: [react(), tailwindcss()],
+    define: { __DESKTOP__: 'true' },
     build: {
       minify: true,
       rollupOptions: {

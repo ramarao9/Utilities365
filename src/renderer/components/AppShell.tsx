@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useNavigate, useNavigation } from 'react-router'
-import { Database, FileCode, Home, LogOut, Moon, Search, Sun, Terminal } from 'lucide-react'
+import { Database, FileCode, Home, LogOut, Moon, Search, Settings, Sun, Terminal } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { currentTheme, setTheme, type Theme } from '@/lib/theme'
 import { useSession } from '@/store/session'
 import { resetDataverse } from '@/lib/dataverse'
-import { isWebResource } from '@/lib/platform'
+import { isDesktop, isWebResource } from '@/lib/platform'
 
 const nav = [
   { to: '/home', label: 'Home', Icon: Home },
@@ -77,6 +77,23 @@ export function AppShell() {
                 <div className="text-slate-500 dark:text-slate-400">{user?.username ?? 'Application user'}</div>
               </div>
             </div>
+          )}
+          {isDesktop && (
+            <NavLink
+              to="/settings"
+              aria-label="Settings"
+              title="Settings"
+              className={({ isActive }) =>
+                cn(
+                  'rounded-md p-2 transition-colors',
+                  isActive
+                    ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-100'
+                    : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                )
+              }
+            >
+              <Settings aria-hidden className="size-4" />
+            </NavLink>
           )}
           <button
             type="button"

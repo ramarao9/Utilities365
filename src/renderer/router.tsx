@@ -23,6 +23,7 @@ export const router = createHashRouter([
       { path: 'home', lazy: { Component: async () => (await import('@/routes/home/HomePage')).HomePage } },
       { path: 'cli', lazy: { Component: async () => (await import('@/routes/cli/CliPage')).CliPage } },
       { path: 'fetch', lazy: { Component: async () => (await import('@/routes/fetch/FetchPage')).FetchPage } },
+      { path: 'settings', lazy: { Component: async () => (await import('@/routes/settings/SettingsPage')).SettingsPage } },
       {
         path: 'guid-search',
         lazy: {
