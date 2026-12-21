@@ -174,6 +174,24 @@ For safe paging and primary-ID projection, full operations reject distinct or ag
 
 Exports are created locally as JSON or UTF-8 CSV and can require substantial browser memory for large result sets. CSV quotes fields and prefixes spreadsheet-formula-like values with an apostrophe to reduce formula injection. Downloads require browser or host permission; model-driven app policies may prevent them. No live Dataverse environment was available to verify paging, permissions or web-resource downloads; validate these in your own environment before relying on full exports or counts.
 
+### Local AI (desktop only)
+
+Query Studio can **Generate** FetchXML from a plain-English request and **Explain** the current query, using a model that runs on your own computer, such as [Foundry Local](https://learn.microsoft.com/azure/foundry-local/what-is-foundry-local). Nothing is sent to a cloud service and there is no per-use cost. Any server with an OpenAI-compatible API on this computer also works, including Ollama and LM Studio.
+
+1. Install Foundry Local: `winget install Microsoft.FoundryLocal` (Windows) or `brew install microsoft/foundrylocal/foundrylocal` (macOS).
+2. Download and start a model: `foundry run phi-4-mini`. Versions before 0.14 use `foundry model run phi-4-mini`.
+3. In Utilities365 open **Settings** (gear icon) → **Local AI**, click **Detect Foundry Local**, pick the model, tick **Use Local AI in Query Studio** and **Save**.
+
+Foundry Local picks a new port each time its server starts. Utilities365 finds it again automatically and updates Settings. To keep one port instead, run `foundry config set port 5273`. Models that aren't loaded yet are loaded on first use; the first request after loading can take a while on a CPU, and the request timeout is under **Advanced**.
+
+Generate always builds a query for the table selected in **Table**. The model returns a small JSON description of the query, never raw XML. Utilities365 checks every column, operator and value against Dataverse metadata, turns choice labels such as "Accounting" into their values, and asks the model once to fix any problems. Anything it still can't use is left out and listed, and the result is shown for review. It replaces your query only when you click **Apply to query**, and it never runs the query itself. Small models (3–4B parameters) handle simple filters and sorting well but can miss parts of longer requests. Use a larger model when your hardware allows, and always check the result.
+
+Privacy and security:
+
+- Only endpoints on this computer are accepted (`localhost`, `127.0.0.0/8`, `[::1]`). Requests are made by the main process, and redirects are refused.
+- The model receives table and column names and labels, choice labels, your request and, for Explain, the query text. Record data is never sent.
+- An optional API key, which Foundry Local and Ollama don't need, is encrypted with the OS keychain and never reaches the UI.
+
 # Development
 
 Requirements: Node.js 22.22.2 or later for the browser package; use a current supported Node.js 22 release for all development.
